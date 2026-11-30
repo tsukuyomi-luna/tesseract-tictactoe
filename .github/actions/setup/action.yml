@@ -1,0 +1,19 @@
+name: Setup development environment
+description: Install pinned tools and development dependencies
+runs:
+  using: composite
+  steps:
+    - name: Setup | mise
+      uses: jdx/mise-action@v5.4.0 # zizmor: ignore[unpinned-uses] 呼び出し元の actions.lock が推移依存まで固定する
+    - name: Setup | Resolve pnpm store
+      id: pnpm-store
+      shell: bash
+      run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+    - name: Setup | Cache pnpm store
+      uses: actions/cache@v6.1.0 # zizmor: ignore[unpinned-uses] 呼び出し元の actions.lock が推移依存まで固定する
+      with:
+        path: ${{ steps.pnpm-store.outputs.path }}
+        key: ${{ runner.os }}-pnpm-${{ hashFiles('pnpm-lock.yaml') }}
+    - name: Setup | Install dependencies
+      shell: bash
+      run: pnpm install --frozen-lockfile

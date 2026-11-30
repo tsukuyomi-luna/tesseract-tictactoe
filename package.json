@@ -1,0 +1,38 @@
+{
+	"name": "tesseract-tictactoe",
+	"version": "0.1.0",
+	"private": true,
+	"description": "任意の次元を切り替えて遊ぶ四次元三目・四目並べ",
+	"license": "MIT",
+	"author": "Luna",
+	"type": "module",
+	"scripts": {
+		"dev": "node scripts/serve.ts",
+		"format": "oxfmt",
+		"format:check": "oxfmt --check",
+		"knip": "knip",
+		"lint": "oxlint",
+		"lint:fix": "oxlint --fix",
+		"package:site": "node scripts/package-site.ts",
+		"test": "vitest run",
+		"test:browser": "node scripts/browser-smoke.ts",
+		"typecheck": "tsc --noEmit"
+	},
+	"devDependencies": {
+		"@playwright/test": "1.65.1",
+		"@shun-shobon/oxfmt-config": "7.1.2",
+		"@shun-shobon/oxlint-config": "7.1.2",
+		"@tsconfig/node-lts": "26.0.1",
+		"@tsconfig/strictest": "2.0.9",
+		"@types/node": "26.6.11",
+		"@types/three": "0.187.0",
+		"knip": "6.48.0",
+		"oxfmt": "0.80.0",
+		"oxlint": "1.95.0",
+		"oxlint-tsgolint": "7.0.2009",
+		"three": "0.187.0",
+		"typescript": "7.0.2",
+		"vitest": "5.1.2"
+	},
+	"packageManager": "pnpm@12.23.0"
+}

@@ -1,0 +1,177 @@
+# This workflow is managed by gh actions-lock.
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  format:
+    name: Format
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    steps:
+      - name: Setup | Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Setup | Development environment
+        uses: $/.github/actions/setup
+      - name: Run | Format
+        run: |
+          pnpm format:check
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Setup | Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Setup | Development environment
+        uses: $/.github/actions/setup
+      - name: Run | Lint
+        run: |
+          pnpm run lint --deny-warnings
+  typecheck:
+    name: Typecheck
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    steps:
+      - name: Setup | Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Setup | Development environment
+        uses: $/.github/actions/setup
+      - name: Run | Typecheck
+        run: |
+          pnpm typecheck
+  test:
+    name: Unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Setup | Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Setup | Development environment
+        uses: $/.github/actions/setup
+      - name: Run | Unit tests
+        run: |
+          pnpm test
+  knip:
+    name: Unused code
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    steps:
+      - name: Setup | Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Setup | Development environment
+        uses: $/.github/actions/setup
+      - name: Run | Unused code
+        run: |
+          pnpm knip
+  package:
+    name: Package static site
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    steps:
+      - name: Setup | Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Setup | Development environment
+        uses: $/.github/actions/setup
+      - name: Run | Package static site
+        run: |
+          pnpm package:site
+  browser:
+    name: Real UI browser tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Setup | Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Setup | Development environment
+        uses: $/.github/actions/setup
+      - name: Run | Real UI browser tests
+        run: |
+          pnpm package:site
+          pnpm test:browser "$SCREENSHOT_DIR"
+        env:
+          SCREENSHOT_DIR: ${{ runner.temp }}/screenshots
+      - name: Upload | Screenshots
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: game-screenshots
+          path: ${{ runner.temp }}/screenshots
+          if-no-files-found: error
+  jactionlint:
+    name: jactionlint
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    steps:
+      - name: Setup | Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Setup | Development environment
+        uses: $/.github/actions/setup
+      - name: Run | jactionlint
+        run: |
+          jactionlint
+  zizmor:
+    name: zizmor
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    steps:
+      - name: Setup | Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Setup | Development environment
+        uses: $/.github/actions/setup
+      - name: Run | zizmor
+        run: |
+          zizmor --format=github .
+        env:
+          GH_TOKEN: ${{ github.token }}
+  actions-lock:
+    name: Action locks
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    steps:
+      - name: Setup | Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Setup | Development environment
+        uses: $/.github/actions/setup
+      - name: Run | Action locks
+        run: |
+          gh-actions-lock --no-fix
+        env:
+          GH_TOKEN: ${{ github.token }}
+  status-check:
+    name: All quality checks
+    needs:
+      [format, lint, typecheck, test, knip, package, browser, jactionlint, zizmor, actions-lock]
+    if: ${{ always() }}
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    steps:
+      - name: Verify | All CI jobs succeeded
+        env:
+          RESULTS: ${{ toJSON(needs.*.result) }}
+        run: jq -e 'all(.[]; . == "success")' <<< "$RESULTS"
