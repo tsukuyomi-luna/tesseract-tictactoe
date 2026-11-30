@@ -6,8 +6,9 @@ import type { Page } from "@playwright/test";
 
 import { startServer } from "./serve.ts";
 
-const output = process.argv.at(2);
-if (output === undefined) throw new Error("Provide a screenshot directory.");
+const directory = process.argv.at(2);
+if (directory === undefined) throw new Error("Provide a screenshot directory.");
+const output = resolve(directory);
 await mkdir(output, { recursive: true });
 const url = process.argv.at(3);
 const server =
@@ -26,7 +27,20 @@ const browser = await chromium.launch({
 });
 const errors: string[] = [];
 function monitor(page: Page) {
+	page.on("console", (message) => {
+		if (message.type() === "error") errors.push(message.text());
+	});
+	page.on("response", (response) => {
+		if (response.status() >= 400)
+			errors.push(`${response.status()} ${new URL(response.url()).pathname}`);
+	});
 	page.on("pageerror", (error) => errors.push(error.message));
+}
+async function capture(page: Page, filename: string) {
+	const summary = page.locator("details.accessible[open] > summary");
+	if (await summary.isVisible()) await summary.click();
+	await expect(page.locator("#board")).toHaveAttribute("data-animating", "false");
+	await page.screenshot({ path: resolve(output, filename), fullPage: true });
 }
 async function create(page: Page, size: number, mark: string) {
 	await page.goto(site);
@@ -57,16 +71,13 @@ try {
 		});
 		await blocked.route(/peerjs\.com/u, (route) => route.abort());
 		const page = await blocked.newPage();
-		monitor(page);
+		page.on("pageerror", (error) => errors.push(error.message));
 		await create(page, 3, "O");
 		await expect(page.locator("#connection")).toContainText("再接続", { timeout: 25000 });
 		expect(signalingAttempted).toBe(true);
 		await expect(page.locator("#confirm")).toBeDisabled();
 		await expect(page.locator("#retry")).toBeEnabled();
-		await page.screenshot({
-			path: resolve(output, "online-signaling-blocked.png"),
-			fullPage: true,
-		});
+		await capture(page, "online-signaling-blocked.png");
 		await page.locator("#retry").click();
 		await page.locator("#leave").click();
 		await expect(page.locator("#online-panel")).toBeHidden();
@@ -111,6 +122,10 @@ try {
 			await place(first, 1, 1);
 			await expect(second.locator("#move-count")).toContainText("1 手");
 			await expect(second.locator("#slice-heading")).toHaveText("y = 1");
+			await expect(second.locator("#board")).toHaveAttribute("data-animating", "false");
+			await expect(second.locator(".recent-marker")).toBeVisible();
+			await expect(first.locator(".recent-marker")).toBeHidden();
+			await expect(first.locator("#slice-heading")).toHaveText("w = 1");
 			await guest.goto("about:blank");
 			await expect(host.locator("#connection")).toContainText(/切れ|接続できません/u, {
 				timeout: 30000,
@@ -144,19 +159,17 @@ try {
 				await place(second, w - 1, 2);
 				await place(first, w, 1);
 			}
-			for (const [page, label] of [
+			const views = [
 				[host, "desktop"],
 				[guest, "mobile"],
-			] as const) {
-				await expect(page.locator("#status")).toContainText("Oの勝利");
+			] as const;
+			for (const [page, label] of views) {
+				await expect(page.locator("#status")).toContainText("○の勝利");
 				await expect(page.locator("#winning-lines")).toContainText(`(${size}, 1, 1, 1)`);
 				expect(
 					await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
 				).toBe(true);
-				await page.screenshot({
-					path: resolve(output, `online-${size}-${label}.png`),
-					fullPage: true,
-				});
+				await capture(page, `online-${size}-${label}.png`);
 			}
 			await first.locator("#rematch").click();
 			await expect(second.locator("#seats")).toContainText("相手が再戦");
@@ -164,7 +177,10 @@ try {
 			await second.locator("#rematch").click();
 			await expect(first.locator("#seats")).toContainText("あなた X ／ 相手 O · 第2局");
 			await place(second, 1, 1);
-			await expect(first.locator("#move-count")).toContainText("1 手");
+			for (const [page, label] of views) {
+				await expect(page.locator("#move-count")).toContainText("1 手");
+				await capture(page, `online-${size}-rematch-${label}.png`);
+			}
 			await host.locator("#leave").click();
 			await expect(host.locator("#online-panel")).toBeHidden();
 			await guest.locator("#retry").click();

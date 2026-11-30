@@ -167,7 +167,22 @@ export function startGame() {
 
 		const game = gameState(),
 			size = game.geometry.size;
-		renderer.update(game, axis, slice, selected, Number(input("opacity").value) / 100);
+		const human = online
+			? ownMark()
+			: match.settings.mode === "cpu"
+				? match.settings.human
+				: game.turn;
+		const latest = game.moves.findLast((move) => move.player !== human);
+		renderer.update(
+			game,
+			axis,
+			slice,
+			selected,
+			Number(input("opacity").value) / 100,
+			input("ghosts").checked,
+			latest?.cell ?? -1,
+		);
+		document.documentElement.style.setProperty("--axis", `var(--${AXES[axis]})`);
 		element("size-badge").textContent = `${size} × ${size} × ${size} × ${size}`;
 		element("slice-heading").textContent = `${AXES[axis]} = ${slice}`;
 		element("axes-summary").textContent =
@@ -195,17 +210,13 @@ export function startGame() {
 		else {
 			const mark = document.createElement("span");
 			mark.className = "mark";
-			mark.textContent = game.winner ?? game.turn;
-			status.append(mark, game.status === "won" ? "の勝利" : cpuTurn ? "CPU が思考中…" : "の手番");
+			mark.textContent = (game.winner ?? game.turn) === "O" ? "○" : "×";
+			status.append(mark, game.status === "won" ? "の勝利" : cpuTurn ? "CPU が思考中…" : "の番");
 		}
 		element("move-count").textContent =
 			`${game.moves.length} 手 / ${size ** 4} セル · ${game.geometry.lines.length} 本の直線`;
 		element("selected").textContent =
 			selected == null ? "セルを選んでください" : `(${toCoordinate(selected, size).join(", ")})`;
-		button("confirm").textContent =
-			selected == null
-				? "この座標に置く"
-				: `この座標に置く (${toCoordinate(selected, size).join(", ")})`;
 		button("confirm").disabled = selected == null || blocked() || game.status !== "playing";
 		button("undo").disabled =
 			online ||
@@ -309,15 +320,20 @@ export function startGame() {
 	element("axis-buttons").addEventListener("click", (event) => {
 		if (event.target instanceof HTMLButtonElement) {
 			axis = Number(event.target.dataset["axis"]);
-			selected = null;
+			if (selected != null) slice = toCoordinate(selected, gameState().geometry.size)[axis];
 			render();
 		}
 	});
 	input("slice").addEventListener("input", () => changeSlice(Number(input("slice").value)));
+	input("ghosts").addEventListener("change", render);
 	input("opacity").addEventListener("input", render);
 	button("view-reset").addEventListener("click", renderer.resetView);
 	function disclosure() {
-		element("online-disclosure").hidden = select("mode").value !== "online";
+		const networking = select("mode").value === "online";
+		element("online-disclosure").hidden = !networking;
+		const submit = element("settings").querySelector("button");
+		if (submit)
+			submit.textContent = networking ? "オンラインの部屋を作る" : "この設定で新しく始める";
 	}
 	select("mode").addEventListener("change", disclosure);
 	button("copy-room").addEventListener("click", () => {

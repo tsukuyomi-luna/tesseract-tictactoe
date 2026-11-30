@@ -10,20 +10,17 @@
 	</head>
 	<body>
 		<header>
-			<a class="brand" href="./"
-				><span class="brand-icon">◇</span> TESSERACT<span class="brand-sub"
-					>四次元の三目・四目並べ</span
-				></a
-			><span class="edition">FOUR DIMENSIONS. ONE LINE.</span>
+			<div class="mast">
+				<span class="moon" aria-hidden="true"></span>
+				<h1>四次元の三目・四目並べ</h1>
+				<a href="#settings">対局設定</a>
+			</div>
 		</header>
 		<main>
 			<section class="play-area" aria-label="ゲーム盤">
 				<div class="board-heading">
-					<div>
-						<p class="eyebrow">A QUIET GAME IN FOUR DIMENSIONS</p>
-						<h1>星を結ぶ、次元を越える。</h1>
-					</div>
-					<span id="size-badge" class="badge"></span>
+					<h2>対局盤</h2>
+					<span id="size-badge"></span>
 				</div>
 				<div class="stage" id="stage">
 					<canvas id="board" aria-label="回転できる三次元盤面"></canvas>
@@ -32,11 +29,10 @@
 						<span id="slice-heading"></span><span id="axes-summary"></span>
 					</div>
 					<button id="view-reset" class="view-reset" type="button">視点を戻す</button>
-					<p class="gesture">ドラッグで回転 · ホイール / ピンチで拡大</p>
 				</div>
 				<div class="slice-panel">
 					<div class="slice-title">
-						<span>切り替える次元</span>
+						<span>スライス軸</span>
 						<div id="axis-buttons" class="segmented" aria-label="スライダーの次元">
 							<button type="button" data-axis="0">w</button
 							><button type="button" data-axis="1">x</button
@@ -65,19 +61,18 @@
 							type="range"
 							min="10"
 							max="80"
-							value="35"
+							value="42"
 							aria-label="空セルの濃さ" /></label
-					><span><b class="o">○</b> O <b class="x">×</b> X</span>
+					><label><input type="checkbox" id="ghosts" checked />隣の駒を表示</label>
 				</div>
 				<details class="accessible">
 					<summary>座標からセルを選ぶ</summary>
-					<p>表示中のスライス。座標の順序は (w, x, y, z) です。</p>
+
 					<div id="cell-list"></div>
 				</details>
 			</section>
 			<aside>
 				<section class="turn-card">
-					<p class="eyebrow">YOUR CONSTELLATION</p>
 					<div id="status" role="status" aria-live="polite"></div>
 					<p id="move-count" class="muted"></p>
 					<div id="online-panel" hidden>
@@ -103,7 +98,6 @@
 					</div>
 				</section>
 				<section class="settings-card">
-					<p class="eyebrow">NEW GAME</p>
 					<h2>対局設定</h2>
 					<form id="settings">
 						<label
@@ -131,31 +125,18 @@
 								</select></label
 							>
 						</div>
-						<p id="online-disclosure" class="fine" hidden>
-							公開 PeerJS サービスで相手を探します。直接接続では相手に IP
-							アドレスが伝わる場合があります。
-						</p>
+						<details id="online-disclosure" hidden>
+							<summary>オンライン接続とプライバシー</summary>
+							<p>
+								公開 PeerJS サービスで相手を探します。直接接続では相手に IP
+								アドレスが伝わる場合があります。
+							</p>
+						</details>
 						<button type="submit" class="new-game">この設定で新しく始める</button>
-						<p class="fine">設定は開始時に適用され、対局を最初から始めます。</p>
 					</form>
 				</section>
-				<details class="help" open>
-					<summary>遊び方</summary>
-					<p>
-						O と X
-						が交互に置き、縦・横・斜めに盤面サイズと同じ数を並べると勝利です。直線は第4の次元にも続きます。
-					</p>
-					<p>
-						w / x / y / z
-						でスライダーにする次元を選び、座標を切り替えて盤面を見渡します。残りの3軸はキューブに表示されます。
-					</p>
-					<p>
-						セルをタップして座標を確認し、「この座標に置く」で確定。ヒントはありません。完成した直線だけが最後に輝きます。
-					</p>
-				</details>
 			</aside>
 		</main>
-		<footer><span>TESSERACT</span><span>夜空に、ひとつの直線を。 · Luna</span></footer>
 		<script type="module" src="./src/ui/main.js"></script>
 	</body>
 </html>

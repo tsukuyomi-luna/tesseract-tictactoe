@@ -64,6 +64,7 @@ try {
 		await expect(page.locator("#move-count")).toHaveText(originalMoves);
 		await canvasSelect(page, 4, [1, 1, 1, 1]);
 		await expect(page.locator("#selected")).toHaveText("(1, 1, 1, 1)");
+		await settled(page);
 		await page.screenshot({
 			path: resolve(output, `${mobile ? "mobile" : "desktop"}-selection.png`),
 			fullPage: true,
@@ -78,7 +79,8 @@ try {
 		await expect(page.locator("#move-count")).toContainText("0 手");
 		await canvasSelect(page, 4, [1, 1, 1, 1]);
 		await page.locator('[data-axis="1"]').click();
-		await expect(page.locator("#confirm")).toBeDisabled();
+		await expect(page.locator("#confirm")).toBeEnabled();
+		await expect(page.locator("#selected")).toHaveText("(1, 1, 1, 1)");
 		await expect(page.locator("#axis-labels")).not.toContainText("x =");
 		await page.locator('[data-axis="0"]').click();
 		await page.locator("#slice").focus();
@@ -90,6 +92,7 @@ try {
 		await canvas.scrollIntoViewIfNeeded();
 		const box = await canvas.boundingBox();
 		if (box == null) throw new Error("Missing canvas.");
+		await settled(page);
 		const initial = await canvas.screenshot();
 		let rotated: Buffer;
 		if (mobile) {
@@ -142,7 +145,7 @@ try {
 				await coordinateMove(page, [value, 1, 1, 1]);
 				if (value < size) await coordinateMove(page, [value, 2, 2, size]);
 			}
-			await expect(page.locator("#status")).toHaveText("Oの勝利");
+			await expect(page.locator("#status")).toHaveText("○の勝利");
 			await expect(page.locator("#result")).toBeVisible();
 			const expected = Array.from({ length: size }, (_, index) => `(${index + 1}, 1, 1, 1)`).join(
 				" → ",
@@ -152,6 +155,7 @@ try {
 			await page.getByText("座標からセルを選ぶ", { exact: true }).click();
 			for (const [axis, name] of ["w", "x", "y", "z"].entries()) {
 				await page.locator(`[data-axis="${axis}"]`).click();
+				await settled(page);
 				const labels = await page.locator(".axis-label").allTextContents();
 				const bounds = await page.locator(".axis-label").evaluateAll((nodes) =>
 					nodes.map((node) => {
@@ -179,6 +183,7 @@ try {
 				expect(
 					await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
 				).toBe(true);
+				await settled(page);
 				await page.screenshot({
 					path: resolve(output, `${mobile ? "mobile" : "desktop"}-${size}-${name}-win.png`),
 					fullPage: true,
@@ -190,15 +195,17 @@ try {
 			await expect(page.locator("#slice-heading")).toHaveText(`w = ${size}`);
 			await page.locator("#undo").click();
 			await expect(page.locator("#result")).toBeHidden();
-			await expect(page.locator("#status")).toHaveText("Oの手番");
+			await expect(page.locator("#status")).toHaveText("○の番");
 			await page.locator("#restart").click();
 			await expect(page.locator("#move-count")).toContainText("0 手");
 			for (const human of ["O", "X"]) {
 				await newGame(page, size, "cpu", human);
 				if (human === "X") {
-					await expect(page.locator("#status")).toHaveText("Xの手番");
+					await expect(page.locator("#status")).toHaveText("×の番");
 					await expect(page.locator("#move-count")).toContainText("1 手");
 					await expect(page.locator("#undo")).toBeDisabled();
+					await settled(page);
+					await expect(page.locator(".recent-marker")).toBeVisible();
 					await expect(page.locator("#status .mark")).toHaveCSS("color", "rgb(146, 205, 235)");
 				}
 				for (let turn = 0; turn < size ** 4; turn += 1) {
@@ -217,6 +224,7 @@ try {
 				await expect(page.locator("#status")).toContainText("勝利");
 				await expect(page.locator("#result")).toBeVisible();
 				console.log(`Verified CPU ${size} / ${human} / ${viewport.width}px`);
+				await settled(page);
 				await page.screenshot({
 					path: resolve(
 						output,
@@ -233,6 +241,86 @@ try {
 		await expect(page.locator("#move-count")).toContainText("0 手 / 81");
 		expect(errors).toEqual([]);
 		await context.close();
+	}
+	const motion = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+	try {
+		// 着手の開始時刻と切り替え中のフレーム時刻を同じ時計で測る。
+		await motion.clock.install({ time: new Date("2030-01-01T00:00:00Z") });
+		await motion.goto(origin);
+		await newGame(motion, 4, "local");
+		await motion.locator(".accessible summary").click();
+		await coordinateMove(motion, [1, 2, 2, 3]);
+		await motion.getByRole("button", { name: "(1, 2, 3, 2) 空", exact: true }).click();
+		await settled(motion);
+		await motion.locator(".accessible summary").click();
+		await motion.locator("#board").scrollIntoViewIfNeeded();
+		await motion.clock.pauseAt(new Date("2030-01-01T01:00:00Z"));
+		const position = async (selector: string) => {
+			const marker = motion.locator(selector);
+			await expect(marker).toBeVisible();
+			return await marker.evaluate((el) => [
+				Number(el.style.left.slice(0, -2)),
+				Number(el.style.top.slice(0, -2)),
+			]);
+		};
+		const capture = async (phase: string) =>
+			await motion.locator("#stage").screenshot({ path: resolve(output, phase + ".png") });
+		for (const transition of ["axis", "slice"]) {
+			const selector = ".recent-marker";
+			const from = await position(selector);
+			const chosen = transition === "axis" ? await position(".selection-marker") : null;
+			const before = await capture(transition + "-before");
+			const frames = transition === "axis" ? 340 : 200;
+			const control = transition === "axis" ? '[data-axis="1"]' : "#slice-buttons button";
+			await motion.locator(control).first().dispatchEvent("click");
+			await expect(motion.locator("#board")).toHaveAttribute("data-moving", "true");
+			expect(await position(selector)).toEqual(from);
+			await motion.clock.runFor(frames);
+			const mid = await position(selector);
+			const during = await capture(transition + "-mid");
+			if (transition === "axis") {
+				await expect(motion.locator("#slice-heading")).toHaveText("x = 2");
+				await expect(motion.locator("#selected")).toHaveText("(1, 2, 3, 2)");
+				expect(await position(".selection-marker")).not.toEqual(chosen);
+				await motion.locator("canvas").click({ position: { x: from[0], y: from[1] }, force: true });
+				await expect(motion.locator("#selected")).toHaveText("(1, 2, 3, 2)");
+			}
+			await motion.clock.runFor(frames + 32);
+			await settled(motion);
+			const end = await position(selector);
+			const after = await capture(transition + "-after");
+			expect(during.equals(before) || during.equals(after)).toBe(false);
+			const displacement = Math.hypot(end[0] - from[0], end[1] - from[1]);
+			expect(displacement).toBeGreaterThan(5);
+			const fraction = Math.hypot(mid[0] - from[0], mid[1] - from[1]) / displacement;
+			expect(fraction).toBeGreaterThan(0.3);
+			expect(fraction).toBeLessThan(0.7);
+		}
+		const ghost = await position(".recent-marker");
+		await motion.locator("#board").click({ position: { x: ghost[0], y: ghost[1] }, force: true });
+		await expect(motion.locator("#confirm")).toBeDisabled();
+		await motion.locator("#ghosts").dispatchEvent("click");
+		await expect(motion.locator(".recent-marker")).toBeHidden();
+		await expect(motion.locator("#move-count")).toContainText("1 手");
+		await motion.emulateMedia({ reducedMotion: "reduce" });
+		await motion.locator(".accessible summary").dispatchEvent("click");
+		await motion
+			.getByRole("button", { name: "(2, 1, 3, 4) 空", exact: true })
+			.dispatchEvent("click");
+		for (const [axis, slice] of [2, 1, 3, 4].entries()) {
+			await motion.locator(`[data-axis="${axis}"]`).dispatchEvent("click");
+			await settled(motion);
+			await expect(motion.locator("#slice")).toHaveValue(String(slice));
+			await expect(motion.locator("#selected")).toHaveText("(2, 1, 3, 4)");
+		}
+		await motion.locator("#confirm").dispatchEvent("click");
+		await settled(motion);
+		await expect(motion.locator("#move-count")).toContainText("2 手");
+		await expect(
+			motion.getByRole("button", { name: "(2, 1, 3, 4) X", exact: true }),
+		).toBeDisabled();
+	} finally {
+		await motion.close();
 	}
 	const drawPage = await browser.newPage();
 	const marks =
@@ -288,6 +376,10 @@ try {
 	});
 }
 
+async function settled(page: Page) {
+	await expect(page.locator("#board")).toHaveAttribute("data-animating", "false");
+}
+
 async function newGame(page: Page, size: number, mode: string, human = "O") {
 	await page.locator("#size").selectOption(String(size));
 	await page.locator("#mode").selectOption(mode);
@@ -303,12 +395,13 @@ async function coordinateMove(page: Page, coordinate: number[]) {
 	await page.locator("#confirm").click();
 }
 async function canvasSelect(page: Page, size: number, coordinate: number[]) {
+	await settled(page);
 	const canvas = page.locator("canvas");
 	await canvas.scrollIntoViewIfNeeded();
 	const box = await canvas.boundingBox();
 	if (box == null) throw new Error("Missing canvas.");
 	const camera = new PerspectiveCamera(36, box.width / box.height, 0.1, 100);
-	camera.position.z = 10 * Math.max(1, box.height / box.width);
+	camera.position.z = 9 * Math.max(1, box.height / box.width);
 	camera.updateMatrixWorld();
 	const point = new Vector3(...coordinate.slice(1).map((value) => value - 1 - (size - 1) / 2))
 		.multiplyScalar(3 / (size - 1))
