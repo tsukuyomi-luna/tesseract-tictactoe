@@ -8,6 +8,7 @@
 	"type": "module",
 	"scripts": {
 		"build": "wrangler deploy --dry-run --outdir .wrangler/dist",
+		"capture:share-images": "node scripts/capture-share-images.ts",
 		"dev": "wrangler dev",
 		"format": "oxfmt",
 		"format:check": "oxfmt --check",
