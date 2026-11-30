@@ -1,429 +1,556 @@
-import { mkdir } from "node:fs/promises";
-import { resolve } from "node:path";
+import { expect } from "@playwright/test";
+import type { Browser, Locator, Page } from "@playwright/test";
 
-import { chromium, expect } from "@playwright/test";
-import type { Page } from "@playwright/test";
-import { Euler, PerspectiveCamera, Vector3 } from "three";
+import {
+	launchChrome,
+	prepareOutput,
+	readArguments,
+	VIEWPORTS,
+	watchPage,
+} from "./browser/chrome.ts";
+import type { ViewportName } from "./browser/chrome.ts";
+import { openSite } from "./browser/dev-server.ts";
+import {
+	expectFitsViewport,
+	expectMarks,
+	finaleDone,
+	markCount,
+	placeOnMinimap,
+	pressKey,
+	selectOnMinimap,
+	settled,
+	startLocal,
+	tapCell,
+} from "./browser/game-page.ts";
+import type { Coordinate } from "./browser/game-page.ts";
 
-import { startServer } from "./serve.ts";
+type Capture = (page: Page, name: string) => Promise<void>;
 
-const output = process.argv.at(2);
-if (output === undefined) throw new Error("Provide a screenshot output directory.");
-await mkdir(output, { recursive: true });
-const server = await startServer(new URL("../_site/", import.meta.url), 0);
-const address = server.address();
-if (address == null || typeof address === "string")
-	throw new Error("Expected a TCP server address.");
-const origin = `http://127.0.0.1:${address.port}`;
-const browser = await chromium.launch({
-	executablePath: "/usr/bin/google-chrome",
-	headless: true,
-	args: ["--no-sandbox", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"],
-});
-try {
-	for (const viewport of [
-		{ width: 1440, height: 1100 },
-		{ width: 390, height: 844 },
-	]) {
-		const mobile = viewport.width === 390;
-		const context = await browser.newContext({ viewport, hasTouch: mobile, isMobile: mobile });
-		const page = await context.newPage();
-		page.setDefaultTimeout(15_000);
-		const errors: string[] = [];
-		page.on("pageerror", (error) => errors.push(error.message));
-		page.on("console", (message) => {
-			if (message.type() === "error") errors.push(message.text());
-		});
-		page.on("response", (response) => {
-			if (response.status() >= 400) errors.push(`${response.status()} ${response.url()}`);
-		});
-		await page.route("**/*", async (route) => {
-			if (new URL(route.request().url()).origin !== origin) {
-				errors.push(`External request: ${route.request().url()}`);
-				await route.abort();
-			} else await route.continue();
-		});
-		await page.goto(origin, { waitUntil: "networkidle" });
-		await expect(page.locator("#move-count")).toContainText("520");
-		await expect(page.locator("#confirm")).toBeDisabled();
-		await newGame(page, 4, "local");
-		const opacity = page.locator("#opacity");
-		const originalOpacity = await opacity.inputValue();
-		const originalMoves = await page.locator("#move-count").innerText();
-		const beforeOpacity = await page.locator("canvas").screenshot();
-		await opacity.focus();
-		await page.keyboard.press("End");
-		await expect(opacity).toHaveValue("80");
-		expect((await page.locator("canvas").screenshot()).equals(beforeOpacity)).toBe(false);
-		await expect(page.locator("#move-count")).toHaveText(originalMoves);
-		await opacity.focus();
-		await page.keyboard.press("Home");
-		for (let value = 10; value < Number(originalOpacity); value += 1)
-			await page.keyboard.press("ArrowRight");
-		await expect(opacity).toHaveValue(originalOpacity);
-		await expect(page.locator("#move-count")).toHaveText(originalMoves);
-		await canvasSelect(page, 4, [1, 1, 1, 1]);
-		await expect(page.locator("#selected")).toHaveText("(1, 1, 1, 1)");
-		await settled(page);
-		await page.screenshot({
-			path: resolve(output, `${mobile ? "mobile" : "desktop"}-selection.png`),
-			fullPage: true,
-		});
-		await expect(page.locator("#move-count")).toContainText("0 手");
-		await page.locator("#confirm").click();
-		await expect(page.locator("#move-count")).toContainText("1 手");
-		await expect(page.locator("#confirm")).toBeDisabled();
-		await canvasSelect(page, 4, [1, 1, 1, 1]);
-		await expect(page.locator("#confirm")).toBeDisabled();
-		await page.locator("#undo").click();
-		await expect(page.locator("#move-count")).toContainText("0 手");
-		await canvasSelect(page, 4, [1, 1, 1, 1]);
-		await page.locator('[data-axis="1"]').click();
-		await expect(page.locator("#confirm")).toBeEnabled();
-		await expect(page.locator("#selected")).toHaveText("(1, 1, 1, 1)");
-		await expect(page.locator("#axis-labels")).not.toContainText("x =");
-		await page.locator('[data-axis="0"]').click();
-		await page.locator("#slice").focus();
-		await page.keyboard.press("ArrowRight");
-		await expect(page.locator("#slice-heading")).toHaveText("w = 2");
-		await expect(page.locator("#confirm")).toBeDisabled();
-		await page.getByRole("button", { name: "w = 1 を表示", exact: true }).click();
-		const canvas = page.locator("canvas");
-		await canvas.scrollIntoViewIfNeeded();
-		const box = await canvas.boundingBox();
-		if (box == null) throw new Error("Missing canvas.");
-		await settled(page);
-		const initial = await canvas.screenshot();
-		let rotated: Buffer;
-		if (mobile) {
-			const session = await context.newCDPSession(page);
-			await session.send("Input.dispatchTouchEvent", {
-				type: "touchStart",
-				touchPoints: [{ x: box.x + 130, y: box.y + 140 }],
-			});
-			await session.send("Input.dispatchTouchEvent", {
-				type: "touchMove",
-				touchPoints: [{ x: box.x + 200, y: box.y + 180 }],
-			});
-			await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-			expect((await canvas.screenshot()).equals(initial)).toBe(false);
-			rotated = await canvas.screenshot();
-			await session.send("Input.dispatchTouchEvent", {
-				type: "touchStart",
-				touchPoints: [
-					{ x: box.x + 100, y: box.y + 180 },
-					{ x: box.x + 220, y: box.y + 180 },
-				],
-			});
-			await session.send("Input.dispatchTouchEvent", {
-				type: "touchMove",
-				touchPoints: [
-					{ x: box.x + 70, y: box.y + 180 },
-					{ x: box.x + 250, y: box.y + 180 },
-				],
-			});
-			await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-		} else {
-			await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-			await page.mouse.down();
-			await page.mouse.move(box.x + box.width / 2 + 80, box.y + box.height / 2 + 40, { steps: 8 });
-			await page.mouse.up();
-			expect((await canvas.screenshot()).equals(initial)).toBe(false);
-			rotated = await canvas.screenshot();
-			await page.mouse.wheel(0, -150);
-		}
-		expect((await canvas.screenshot()).equals(rotated)).toBe(false);
-		await expect(page.locator("#confirm")).toBeDisabled();
-		await page.locator("#view-reset").click();
-		await canvasSelect(page, 4, [1, 1, 1, 1]);
-		await expect(page.locator("#selected")).toHaveText("(1, 1, 1, 1)");
-		await page.locator("#restart").click();
+const AXES = ["w", "x", "y", "z"] as const;
+/** 勝者のない合法な満盤。表示の検証で256手分の描画を省くため、初期状態として差し込む。 */
+const DRAW_MARKS =
+	"OOOXOXOOXOXXXOXXOXOOOOXOXOXXOXXXXXOOOXOXXOXXXOOOOOXOXOXXOXOOXXOXXOOOOOXOOXXOOXOXOXXXXXOXXOOOXXOXOXOXXOXOOXXXOOOXXOXXXOOOXOXOOXXOOXXOOXOXXOOOXXOOXXOXOOXOOXXXOOXOXXOXXOOXXXXOOXOOOOXOOXOXXXOOXOOXOOXOXXOXXOOOXXOXXOXXXXOOOXXOXOOOXOXXOOOXOXOOOXXXOXOOXXXOOOXXXOXX";
+
+async function main() {
+	const { output, url } = readArguments();
+	const capture = await prepareOutput(output);
+	const { site, stop } = await openSite(url);
+	const browser = await launchChrome();
+	try {
+		for (const name of ["desktop", "mobile"] as const)
+			await checkPlay(browser, site, name, capture);
+		for (const name of ["laptop", "small"] as const)
+			await checkLayout(browser, site, name, capture);
+		await checkMotion(browser, site, capture);
+		await checkDraw(browser, site);
+		await checkWebglFailure(browser, site);
+		console.log("Browser checks passed.");
+	} finally {
+		await browser.close();
+		await stop();
+	}
+}
+
+/** 実際の操作で選択・確定・回転・軸の切り替え・決着・CPU 対局を一通り確かめる。 */
+async function checkPlay(browser: Browser, site: string, name: ViewportName, capture: Capture) {
+	const context = await browser.newContext(VIEWPORTS[name]);
+	const page = await context.newPage();
+	page.setDefaultTimeout(15_000);
+	const errors: string[] = [];
+	watchPage(page, new URL(site).origin, errors);
+	try {
+		await page.goto(site);
+		await expect(page.locator("#setup")).toBeVisible();
+		await expectFitsViewport(page);
+		await capture(page, `${name}-setup`);
+
+		await startLocal(page, { mode: "local", size: 4 });
+		await checkEmptyOpacity(page);
+		await checkCanvasSelection(page, name, capture);
+		await checkRotation(page, name === "mobile");
+		if (name === "desktop") await checkKeyboard(page);
+		await checkMinimap(page);
+		for (const size of [4, 3] as const) await checkWin(page, name, size, capture);
 		for (const size of [4, 3] as const) {
-			await newGame(page, size, "local");
-			await page.getByText("座標からセルを選ぶ", { exact: true }).click();
-			for (let value = 1; value <= size; value += 1) {
-				await coordinateMove(page, [value, 1, 1, 1]);
-				if (value < size) await coordinateMove(page, [value, 2, 2, size]);
-			}
-			await expect(page.locator("#status")).toHaveText("○の勝利");
-			await expect(page.locator("#result")).toBeVisible();
-			const expected = Array.from({ length: size }, (_, index) => `(${index + 1}, 1, 1, 1)`).join(
-				" → ",
-			);
-			await expect(page.locator("#winning-lines p").first()).toHaveText(expected);
-			await expect(page.locator("#confirm")).toBeDisabled();
-			await page.getByText("座標からセルを選ぶ", { exact: true }).click();
-			for (const [axis, name] of ["w", "x", "y", "z"].entries()) {
-				await page.locator(`[data-axis="${axis}"]`).click();
-				await settled(page);
-				const labels = await page.locator(".axis-label").allTextContents();
-				const bounds = await page.locator(".axis-label").evaluateAll((nodes) =>
-					nodes.map((node) => {
-						const rect = node.getBoundingClientRect();
-						return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom };
-					}),
-				);
-				for (let a = 0; a < bounds.length; a += 1)
-					for (let b = a + 1; b < bounds.length; b += 1) {
-						const first = bounds[a],
-							second = bounds[b];
-						expect(
-							first.right <= second.left ||
-								first.left >= second.right ||
-								first.bottom <= second.top ||
-								first.top >= second.bottom,
-						).toBe(true);
-					}
-				expect(labels).toEqual(
-					["w", "x", "y", "z"].flatMap((value) =>
-						value === name ? [] : [`${value} = 1`, `${value} = ${size}`],
-					),
-				);
-				await page.getByRole("button", { name: `${name} = 1 を表示`, exact: true }).click();
-				expect(
-					await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
-				).toBe(true);
-				await settled(page);
-				await page.screenshot({
-					path: resolve(output, `${mobile ? "mobile" : "desktop"}-${size}-${name}-win.png`),
-					fullPage: true,
-				});
-			}
-			await page.locator('[data-axis="0"]').click();
-			await expect(page.locator("#winning-lines button")).toHaveCount(size);
-			await page.locator("#winning-lines button").last().click();
-			await expect(page.locator("#slice-heading")).toHaveText(`w = ${size}`);
-			await page.locator("#undo").click();
-			await expect(page.locator("#result")).toBeHidden();
-			await expect(page.locator("#status")).toHaveText("○の番");
-			await page.locator("#restart").click();
-			await expect(page.locator("#move-count")).toContainText("0 手");
-			for (const human of ["O", "X"]) {
-				await newGame(page, size, "cpu", human);
-				if (human === "X") {
-					await expect(page.locator("#status")).toHaveText("×の番");
-					await expect(page.locator("#move-count")).toContainText("1 手");
-					await expect(page.locator("#undo")).toBeDisabled();
-					await settled(page);
-					await expect(page.locator(".recent-marker")).toBeVisible();
-					await expect(page.locator("#status .mark")).toHaveCSS("color", "rgb(146, 205, 235)");
-				}
-				for (let turn = 0; turn < size ** 4; turn += 1) {
-					await page.waitForFunction(
-						() => !(document.querySelector("#status")?.textContent.includes("思考中") ?? true),
-					);
-					if ((await page.locator("#status").innerText()).includes("勝利")) break;
-					const coordinate = await firstEmpty(page, size);
-					await canvasSelect(page, size, coordinate);
-					await expect(page.locator("#confirm")).toBeEnabled();
-					await page.locator("#confirm").click();
-				}
-				await page.waitForFunction(
-					() => !(document.querySelector("#status")?.textContent.includes("思考中") ?? true),
-				);
-				await expect(page.locator("#status")).toContainText("勝利");
-				await expect(page.locator("#result")).toBeVisible();
-				console.log(`Verified CPU ${size} / ${human} / ${viewport.width}px`);
-				await settled(page);
-				await page.screenshot({
-					path: resolve(
-						output,
-						`${mobile ? "mobile" : "desktop"}-${size}-cpu-${human}-complete.png`,
-					),
-					fullPage: true,
-				});
-			}
+			for (const human of ["O", "X"] as const) await checkCpuGame(page, name, size, human, capture);
 		}
-		// 後手の開始処理中に新しい対局へ切り替えても、古い応答は置かれない。
-		await newGame(page, 4, "cpu", "X");
-		await newGame(page, 3, "local");
-		await page.waitForTimeout(250);
-		await expect(page.locator("#move-count")).toContainText("0 手 / 81");
+		await checkStaleCpuReply(page);
 		expect(errors).toEqual([]);
+	} finally {
 		await context.close();
 	}
-	const motion = await browser.newPage({ viewport: { width: 1280, height: 900 } });
-	try {
-		// 着手の開始時刻と切り替え中のフレーム時刻を同じ時計で測る。
-		await motion.clock.install({ time: new Date("2030-01-01T00:00:00Z") });
-		await motion.goto(origin);
-		await newGame(motion, 4, "local");
-		await motion.locator(".accessible summary").click();
-		await coordinateMove(motion, [1, 2, 2, 3]);
-		await motion.getByRole("button", { name: "(1, 2, 3, 2) 空", exact: true }).click();
-		await settled(motion);
-		await motion.locator(".accessible summary").click();
-		await motion.locator("#board").scrollIntoViewIfNeeded();
-		await motion.clock.pauseAt(new Date("2030-01-01T01:00:00Z"));
-		const position = async (selector: string) => {
-			const marker = motion.locator(selector);
-			await expect(marker).toBeVisible();
-			return await marker.evaluate((el) => [
-				Number(el.style.left.slice(0, -2)),
-				Number(el.style.top.slice(0, -2)),
+}
+
+async function checkEmptyOpacity(page: Page) {
+	const canvas = page.locator("#board");
+	await settled(page);
+	const before = await canvas.screenshot();
+	await openMenu(page);
+	await page.locator("#empty-opacity").fill("80");
+	await settled(page);
+	expect((await canvas.screenshot()).equals(before)).toBe(false);
+	await page.locator("#empty-opacity").fill("42");
+	await closeMenu(page);
+	await expectMarks(page, 0);
+}
+
+async function checkCanvasSelection(page: Page, name: ViewportName, capture: Capture) {
+	await tapCell(page, 4, [1, 1, 1, 1]);
+	await expect(page.locator("#confirm-coordinate")).toHaveText("(1, 1, 1, 1)");
+	await expect(page.locator("#confirm")).toBeEnabled();
+	await expectMarks(page, 0);
+	await settled(page);
+	await capture(page, `${name}-selection`);
+
+	await page.locator("#confirm").click();
+	await expectMarks(page, 1);
+	await expect(page.locator("#confirm")).toBeDisabled();
+	await tapCell(page, 4, [1, 1, 1, 1]);
+	await expect(page.locator("#confirm")).toBeDisabled();
+
+	await openMenu(page);
+	await page.locator("#undo").click();
+	await expectMarks(page, 0);
+
+	await tapCell(page, 4, [1, 1, 1, 1]);
+	await axisButton(page, 1).click();
+	await expect(page.locator("#confirm")).toBeEnabled();
+	await expect(page.locator("#confirm-coordinate")).toHaveText("(1, 1, 1, 1)");
+	await expect(page.locator("#overlay")).not.toContainText("x =");
+	await axisButton(page, 0).click();
+	await sliceButton(page, 2).click();
+	await expect(page.locator("#slice-tag")).toHaveText("w = 2");
+	await expect(page.locator("#confirm")).toBeDisabled();
+	await sliceButton(page, 1).click();
+}
+
+async function checkRotation(page: Page, touch: boolean) {
+	const canvas = page.locator("#board");
+	const box = await canvas.boundingBox();
+	if (box == null) throw new Error("Missing canvas.");
+	const center = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+	const gestures = touch ? await touchGestures(page) : mouseGestures(page);
+	await settled(page);
+
+	const initial = await canvas.screenshot();
+	await gestures.drag(center);
+	const rotated = await canvas.screenshot();
+	expect(rotated.equals(initial)).toBe(false);
+	await gestures.zoom(center);
+	expect((await canvas.screenshot()).equals(rotated)).toBe(false);
+	expect(await page.evaluate(() => scrollY)).toBe(0);
+	await expect(page.locator("#confirm")).toBeDisabled();
+
+	await openMenu(page);
+	await page.locator("#reset-view").click();
+	await tapCell(page, 4, [1, 1, 1, 1]);
+	await expect(page.locator("#confirm-coordinate")).toHaveText("(1, 1, 1, 1)");
+	await pressKey(page, "Escape");
+	await expect(page.locator("#confirm")).toBeDisabled();
+}
+
+type Point = { x: number; y: number };
+
+function mouseGestures(page: Page) {
+	return {
+		async drag({ x, y }: Point) {
+			await page.mouse.move(x, y);
+			await page.mouse.down();
+			await page.mouse.move(x + 80, y + 40, { steps: 8 });
+			await page.mouse.up();
+		},
+		async zoom({ x, y }: Point) {
+			await page.mouse.move(x, y);
+			await page.mouse.wheel(0, -200);
+		},
+	};
+}
+
+/** 1本指のドラッグで回転し、2本指を開いて拡大する。 */
+async function touchGestures(page: Page) {
+	const session = await page.context().newCDPSession(page);
+	const touch = async (type: "touchStart" | "touchMove" | "touchEnd", touchPoints: Point[]) =>
+		await session.send("Input.dispatchTouchEvent", { type, touchPoints });
+	return {
+		async drag({ x, y }: Point) {
+			await touch("touchStart", [{ x, y }]);
+			await touch("touchMove", [{ x: x + 70, y: y + 40 }]);
+			await touch("touchEnd", []);
+		},
+		async zoom({ x, y }: Point) {
+			await touch("touchStart", [
+				{ x: x - 60, y },
+				{ x: x + 60, y },
 			]);
-		};
-		const capture = async (phase: string) =>
-			await motion.locator("#stage").screenshot({ path: resolve(output, phase + ".png") });
-		for (const transition of ["axis", "slice"]) {
-			const selector = ".recent-marker";
-			const from = await position(selector);
-			const chosen = transition === "axis" ? await position(".selection-marker") : null;
-			const before = await capture(transition + "-before");
-			const frames = transition === "axis" ? 340 : 200;
-			const control = transition === "axis" ? '[data-axis="1"]' : "#slice-buttons button";
-			await motion.locator(control).first().dispatchEvent("click");
-			await expect(motion.locator("#board")).toHaveAttribute("data-moving", "true");
-			expect(await position(selector)).toEqual(from);
-			await motion.clock.runFor(frames);
-			const mid = await position(selector);
-			const during = await capture(transition + "-mid");
+			await touch("touchMove", [
+				{ x: x - 100, y },
+				{ x: x + 100, y },
+			]);
+			await touch("touchEnd", []);
+		},
+	};
+}
+
+/** 軸・断面・カーソル・確定・取り消しを、ボタンに刻んだキーで操作する。 */
+async function checkKeyboard(page: Page) {
+	await pressKey(page, "y");
+	await expect(axisButton(page, 2)).toHaveAttribute("aria-pressed", "true");
+	await pressKey(page, "3");
+	await expect(page.locator("#slice-tag")).toHaveText("y = 3");
+	await pressKey(page, "ArrowRight");
+	await expect(page.locator("#confirm-coordinate")).toHaveText("(1, 1, 3, 1)");
+	await pressKey(page, "ArrowRight");
+	await pressKey(page, "ArrowDown");
+	await expect(page.locator("#confirm-coordinate")).toHaveText("(1, 1, 4, 2)");
+	await expect(page.locator("#slice-tag")).toHaveText("y = 4");
+	await expectMarks(page, 0);
+	await pressKey(page, "Enter");
+	await expectMarks(page, 1);
+	await pressKey(page, "u");
+	await expectMarks(page, 0);
+	await pressKey(page, "ArrowLeft");
+	await pressKey(page, "Escape");
+	await expect(page.locator("#confirm-coordinate")).toHaveText("");
+	await pressKey(page, "w");
+	await pressKey(page, "1");
+	await pressKey(page, "r");
+}
+
+/** 全体図で選ぶと、そのセルを含む断面に移る。強調は断面軸ごとに変わる。 */
+async function checkMinimap(page: Page) {
+	await selectOnMinimap(page, [2, 3, 1, 4]);
+	await expect(page.locator("#slice-tag")).toHaveText("w = 2");
+	await expect(page.locator("#confirm")).toBeEnabled();
+	await expect(page.locator(".minimap-board.in-slice")).toHaveCount(4);
+	await axisButton(page, 3).click();
+	await expect(page.locator("#slice-tag")).toHaveText("z = 4");
+	await expect(page.locator(".minimap-board.in-slice")).toHaveCount(0);
+	await expect(page.locator(".minimap-cell.in-slice")).toHaveCount(64);
+	await expect(page.locator("#confirm-coordinate")).toHaveText("(2, 3, 1, 4)");
+	await axisButton(page, 0).click();
+	await pressKey(page, "Escape");
+	await expectMarks(page, 0);
+}
+
+/** w だけが動く列で勝ち、演出のスキップ・再生と、全軸での見え方を確かめる。 */
+async function checkWin(page: Page, name: ViewportName, size: 3 | 4, capture: Capture) {
+	await startLocal(page, { mode: "local", size });
+	for (let value = 1; value <= size; value += 1) {
+		await placeOnMinimap(page, [value, 1, 1, 1]);
+		if (value < size) await placeOnMinimap(page, [value, 2, 2, size]);
+	}
+	await expect(page.locator("#app")).toHaveAttribute("data-finale", "running");
+	await expect(page.locator("#result")).toBeHidden();
+	await expect(axisButton(page, 0)).toBeDisabled();
+	await page.locator("#skip-finale").click();
+	await finaleDone(page);
+
+	await expect(page.locator("#result-title")).toHaveText("○ の勝ち");
+	await expect(page.locator("#result-lines button")).toHaveText(["まっすぐ"]);
+	const path = Array.from({ length: size }, (_, index) => `(${index + 1}, 1, 1, 1)`).join(" → ");
+	await expect(page.locator("#result-path")).toHaveText(path);
+	await expect(axisButton(page, 0).locator("small")).toHaveText("↗");
+	await expect(axisButton(page, 1).locator("small")).toHaveText("=1");
+	await expect(page.locator(".minimap-cell.winning")).toHaveCount(size);
+	await expect(page.locator("#confirm")).toBeHidden();
+	await expectFitsViewport(page);
+	await capture(page, `${name}-${size}-finale`);
+
+	for (const [axis, label] of AXES.entries()) {
+		await axisButton(page, axis).click();
+		await settled(page);
+		await expectAxisLabels(page, label, size);
+		await expectFitsViewport(page);
+		await capture(page, `${name}-${size}-${label}-win`);
+	}
+
+	await page.locator("#replay-finale").click();
+	await expect(page.locator("#app")).toHaveAttribute("data-finale", "running");
+	await pressKey(page, "Escape");
+	await finaleDone(page);
+
+	await openMenu(page);
+	await page.locator("#undo").click();
+	await expect(page.locator("#result")).toBeHidden();
+	await expect(page.locator("#turn")).toHaveText("○の番");
+	await expect(page.locator("#app")).toHaveAttribute("data-finale", "none");
+}
+
+async function expectAxisLabels(page: Page, hidden: string, size: number) {
+	const labels = page.locator(".axis-label");
+	expect((await labels.allTextContents()).toSorted()).toEqual(
+		AXES.flatMap((axis) =>
+			axis === hidden ? [] : [`${axis} = 1`, `${axis} = ${size}`],
+		).toSorted(),
+	);
+	const boxes = await labels.evaluateAll((nodes) =>
+		nodes.map((node) => {
+			const { left, right, top, bottom } = node.getBoundingClientRect();
+			return { left, right, top, bottom };
+		}),
+	);
+	for (const [index, a] of boxes.entries()) {
+		for (const b of boxes.slice(index + 1)) {
+			const separate =
+				a.right <= b.left || a.left >= b.right || a.bottom <= b.top || a.top >= b.bottom;
+			expect(separate).toBe(true);
+		}
+	}
+}
+
+/** CPU と最後まで打ち切る。先手は強い CPU、後手は弱い CPU と対局する。 */
+async function checkCpuGame(
+	page: Page,
+	name: ViewportName,
+	size: 3 | 4,
+	human: "O" | "X",
+	capture: Capture,
+) {
+	await startLocal(page, {
+		mode: "cpu",
+		size,
+		human,
+		difficulty: human === "O" ? "strong" : "weak",
+	});
+	if (human === "X") {
+		await expectMarks(page, 1);
+		await expect(page.locator("#turn")).toHaveText("×あなたの番");
+		await expect(page.locator("#turn-mark")).toHaveCSS("color", "rgb(114, 189, 226)");
+		await settled(page);
+		await expect(page.locator(".latest-marker")).toBeVisible();
+	}
+	const ended = page.locator("#app[data-phase='ended']");
+	while (!(await ended.isVisible())) {
+		const before = await markCount(page);
+		await placeOnMinimap(page, await firstEmpty(page));
+		// 人間の手と CPU の応答の2手が置かれるか、どちらかで決着するまで待つ。
+		await expect
+			.poll(async () => (await ended.isVisible()) || (await markCount(page)) >= before + 2)
+			.toBe(true);
+	}
+	await finaleDone(page);
+	await expect(page.locator("#result-title")).toHaveText(/あなたの(勝ち|負け)/u);
+	console.log(`CPU game finished: ${name} ${size} ${human}`);
+	await capture(page, `${name}-${size}-cpu-${human}`);
+}
+
+async function firstEmpty(page: Page): Promise<Coordinate> {
+	const label = await page
+		.locator('.minimap-cell[data-mark=""]')
+		.first()
+		.getAttribute("aria-label");
+	const match = /^\((\d), (\d), (\d), (\d)\)/u.exec(label ?? "");
+	if (match == null) throw new Error("No empty cell on the minimap.");
+	return [Number(match[1]), Number(match[2]), Number(match[3]), Number(match[4])];
+}
+
+/** 後手の CPU 対局の初手を待つ間に別の対局へ移っても、古い応答は置かれない。 */
+async function checkStaleCpuReply(page: Page) {
+	await startLocal(page, { mode: "cpu", size: 4, human: "X" });
+	await startLocal(page, { mode: "local", size: 3 });
+	await page.waitForTimeout(600);
+	expect(await markCount(page)).toBe(0);
+}
+
+/** PC とスマホの別の画面サイズでも、対局中・選択中・決着後・設定が収まること。 */
+async function checkLayout(browser: Browser, site: string, name: ViewportName, capture: Capture) {
+	const context = await browser.newContext(VIEWPORTS[name]);
+	const page = await context.newPage();
+	const errors: string[] = [];
+	watchPage(page, new URL(site).origin, errors);
+	try {
+		await page.goto(site);
+		await expectFitsViewport(page);
+		await capture(page, `${name}-setup`);
+		await startLocal(page, { mode: "local", size: 4 });
+		const moves: Coordinate[] = [
+			[1, 2, 2, 2],
+			[2, 1, 3, 4],
+			[1, 2, 3, 3],
+			[3, 3, 1, 2],
+			[2, 2, 2, 2],
+			[1, 1, 4, 4],
+		];
+		for (const move of moves) await placeOnMinimap(page, move);
+		await axisButton(page, 1).click();
+		await selectOnMinimap(page, [2, 2, 4, 1]);
+		await settled(page);
+		await expectFitsViewport(page);
+		await capture(page, `${name}-selection`);
+
+		for (const value of [3, 4] as const) {
+			await placeOnMinimap(page, [value, 2, 2, 2]);
+			if (value === 3) await placeOnMinimap(page, [4, 4, 4, 1]);
+		}
+		await finaleDone(page);
+		await expectFitsViewport(page);
+		await capture(page, `${name}-finale`);
+		expect(errors).toEqual([]);
+	} finally {
+		await context.close();
+	}
+}
+
+/** 時計を止めて、軸・断面の切り替えの途中のフレームとマーカーの動きを測る。 */
+async function checkMotion(browser: Browser, site: string, capture: Capture) {
+	const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+	try {
+		// 着手の時刻と切り替えのフレームの時刻を同じ時計で測る。
+		await page.clock.install({ time: new Date("2030-01-01T00:00:00Z") });
+		await page.goto(site);
+		await startLocal(page, { mode: "local", size: 4 });
+		await placeOnMinimap(page, [1, 2, 2, 3]);
+		await selectOnMinimap(page, [1, 2, 3, 2]);
+		await settled(page);
+		await page.clock.pauseAt(new Date("2030-01-01T01:00:00Z"));
+
+		for (const transition of ["axis", "slice"] as const) {
+			const from = await markerPosition(page.locator(".latest-marker"));
+			const chosen =
+				transition === "axis" ? await markerPosition(page.locator(".selection-marker")) : null;
+			const before = await stageShot(page, capture, `motion-${transition}-start`);
+			const control = transition === "axis" ? axisButton(page, 1) : sliceButton(page, 1);
+			const half = transition === "axis" ? 340 : 200;
+			await control.dispatchEvent("click");
+			await expect(page.locator("#board")).toHaveAttribute("data-moving", "true");
+			expect(await markerPosition(page.locator(".latest-marker"))).toEqual(from);
+
+			await page.clock.runFor(half);
+			const middle = await markerPosition(page.locator(".latest-marker"));
+			const during = await stageShot(page, capture, `motion-${transition}-middle`);
 			if (transition === "axis") {
-				await expect(motion.locator("#slice-heading")).toHaveText("x = 2");
-				await expect(motion.locator("#selected")).toHaveText("(1, 2, 3, 2)");
-				expect(await position(".selection-marker")).not.toEqual(chosen);
-				await motion.locator("canvas").click({ position: { x: from[0], y: from[1] }, force: true });
-				await expect(motion.locator("#selected")).toHaveText("(1, 2, 3, 2)");
+				await expect(page.locator("#slice-tag")).toHaveText("x = 2");
+				await expect(page.locator("#confirm-coordinate")).toHaveText("(1, 2, 3, 2)");
+				expect(await markerPosition(page.locator(".selection-marker"))).not.toEqual(chosen);
+				await page.locator("#board").click({ position: { x: from[0], y: from[1] }, force: true });
+				await expect(page.locator("#confirm-coordinate")).toHaveText("(1, 2, 3, 2)");
 			}
-			await motion.clock.runFor(frames + 32);
-			await settled(motion);
-			const end = await position(selector);
-			const after = await capture(transition + "-after");
+
+			await page.clock.runFor(half + 400);
+			await settled(page);
+			const end = await markerPosition(page.locator(".latest-marker"));
+			const after = await stageShot(page, capture, `motion-${transition}-end`);
 			expect(during.equals(before) || during.equals(after)).toBe(false);
-			const displacement = Math.hypot(end[0] - from[0], end[1] - from[1]);
-			expect(displacement).toBeGreaterThan(5);
-			const fraction = Math.hypot(mid[0] - from[0], mid[1] - from[1]) / displacement;
+			const distance = Math.hypot(end[0] - from[0], end[1] - from[1]);
+			expect(distance).toBeGreaterThan(5);
+			const fraction = Math.hypot(middle[0] - from[0], middle[1] - from[1]) / distance;
 			expect(fraction).toBeGreaterThan(0.3);
 			expect(fraction).toBeLessThan(0.7);
 		}
-		const ghost = await position(".recent-marker");
-		await motion.locator("#board").click({ position: { x: ghost[0], y: ghost[1] }, force: true });
-		await expect(motion.locator("#confirm")).toBeDisabled();
-		await motion.locator("#ghosts").dispatchEvent("click");
-		await expect(motion.locator(".recent-marker")).toBeHidden();
-		await expect(motion.locator("#move-count")).toContainText("1 手");
-		await motion.emulateMedia({ reducedMotion: "reduce" });
-		await motion.locator(".accessible summary").dispatchEvent("click");
-		await motion
-			.getByRole("button", { name: "(2, 1, 3, 4) 空", exact: true })
-			.dispatchEvent("click");
+
+		// x = 1 では直前の駒が隣の断面のゴーストになり、押しても選べない。
+		const ghost = await markerPosition(page.locator(".latest-marker"));
+		await page.locator("#board").click({ position: { x: ghost[0], y: ghost[1] }, force: true });
+		await expect(page.locator("#confirm")).toBeDisabled();
+		await page.locator("#ghosts").dispatchEvent("click");
+		await settled(page);
+		await expect(page.locator(".latest-marker")).toBeHidden();
+		await expectMarks(page, 1);
+		await page.locator("#ghosts").dispatchEvent("click");
+
+		await page.emulateMedia({ reducedMotion: "reduce" });
+		await selectOnMinimap(page, [2, 1, 3, 4]);
 		for (const [axis, slice] of [2, 1, 3, 4].entries()) {
-			await motion.locator(`[data-axis="${axis}"]`).dispatchEvent("click");
-			await settled(motion);
-			await expect(motion.locator("#slice")).toHaveValue(String(slice));
-			await expect(motion.locator("#selected")).toHaveText("(2, 1, 3, 4)");
+			await axisButton(page, axis).dispatchEvent("click");
+			await settled(page);
+			await expect(page.locator("#board")).toHaveAttribute("data-moving", "false");
+			await expect(sliceButton(page, slice)).toHaveAttribute("aria-pressed", "true");
+			await expect(page.locator("#confirm-coordinate")).toHaveText("(2, 1, 3, 4)");
 		}
-		await motion.locator("#confirm").dispatchEvent("click");
-		await settled(motion);
-		await expect(motion.locator("#move-count")).toContainText("2 手");
-		await expect(
-			motion.getByRole("button", { name: "(2, 1, 3, 4) X", exact: true }),
-		).toBeDisabled();
+		await page.locator("#confirm").dispatchEvent("click");
+		await expectMarks(page, 2);
+		await expect(page.locator('.minimap-cell[aria-label="(2, 1, 3, 4) ×"]')).toHaveCount(1);
+
+		for (const value of [2, 3, 4]) {
+			await placeOnMinimap(page, [value, 2, 2, 3]);
+			if (value < 4) await placeOnMinimap(page, [value, 4, 4, 4]);
+		}
+		await expect(page.locator("#app")).toHaveAttribute("data-finale", "done");
+		await expect(page.locator("#result")).toBeVisible();
+		await capture(page, "motion-reduced-finale");
 	} finally {
-		await motion.close();
+		await page.close();
 	}
-	const drawPage = await browser.newPage();
-	const marks =
-		"OOOXOXOOXOXXXOXXOXOOOOXOXOXXOXXXXXOOOXOXXOXXXOOOOOXOXOXXOXOOXXOXXOOOOOXOOXXOOXOXOXXXXXOXXOOOXXOXOXOXXOXOOXXXOOOXXOXXXOOOXOXOOXXOOXXOOXOXXOOOXXOOXXOXOOXOOXXXOOXOXXOXXOOXXXXOOXOOOOXOOXOXXXOOXOOXOOXOXXOXXOOOXXOXXOXXXXOOOXXOXOOOXOXXOOOXOXOOOXXXOXOOXXXOOOXXXOXX";
-	const own = marks.split("").flatMap((mark, cell) => (mark === "O" ? [cell] : []));
-	const other = marks.split("").flatMap((mark, cell) => (mark === "X" ? [cell] : []));
-	const drawMoves = own.flatMap((cell, index) => [cell, other[index]]);
-	// 表示の検証では合法な満盤を初期状態にし、256手分のWebGL描画を省く。
-	await drawPage.route("**/src/usecases/match.js", async (route) => {
+}
+
+async function markerPosition(marker: Locator): Promise<[number, number]> {
+	await expect(marker).toBeVisible();
+	return await marker.evaluate((element) => {
+		if (!(element instanceof HTMLElement)) throw new TypeError("Expected an element.");
+		return [Number(element.style.left.slice(0, -2)), Number(element.style.top.slice(0, -2))];
+	});
+}
+
+async function stageShot(page: Page, capture: Capture, name: string) {
+	await capture(page, name);
+	return await page.locator("#stage").screenshot();
+}
+
+async function checkDraw(browser: Browser, site: string) {
+	const page = await browser.newPage();
+	const own = DRAW_MARKS.split("").flatMap((mark, cell) => (mark === "O" ? [cell] : []));
+	const other = DRAW_MARKS.split("").flatMap((mark, cell) => (mark === "X" ? [cell] : []));
+	const moves = own.flatMap((cell, index) => [cell, other[index]]);
+	await page.route("**/src/usecases/match.js", async (route) => {
 		const response = await route.fetch();
 		const source = await response.text();
-		await route.fulfill({
-			response,
-			body: source.replace(
-				"game: createGame(settings.size),",
-				`game: ${JSON.stringify(drawMoves)}.reduce((game, cell) => play(game, cell), createGame(4)),`,
-			),
-		});
+		const replaced = source.replace(
+			"game: createGame(settings.size),",
+			`game: ${JSON.stringify(moves)}.reduce((game, cell) => play(game, cell), createGame(4)),`,
+		);
+		if (replaced === source) throw new Error("The draw fixture no longer matches match.js.");
+		await route.fulfill({ response, body: replaced });
 	});
-	await drawPage.goto(origin, { waitUntil: "networkidle" });
-	await expect(drawPage.locator("#move-count")).toContainText("256 手");
-	await expect(drawPage.locator("#status")).toHaveText("引き分け");
-	await expect(drawPage.locator("#status .mark")).toHaveCount(0);
-	await expect(drawPage.locator("#status")).toHaveCSS("color", "rgb(230, 234, 242)");
-	await expect(drawPage.locator("#confirm")).toBeDisabled();
-	await expect(drawPage.locator("#result")).toBeHidden();
-	await drawPage.close();
-	const failedContext = await browser.newContext();
-	const failedPage = await failedContext.newPage();
-	await failedPage.addInitScript(() => {
+	try {
+		await page.goto(site);
+		await startLocal(page, { mode: "local", size: 4 });
+		await expectMarks(page, 256);
+		await expect(page.locator("#turn")).toHaveText("引き分け");
+		await expect(page.locator("#turn-mark")).toHaveText("");
+		await expect(page.locator("#result-title")).toHaveText("引き分け");
+		await expect(page.locator("#replay-finale")).toBeHidden();
+		await expect(page.locator("#confirm")).toBeHidden();
+	} finally {
+		await page.close();
+	}
+}
+
+async function checkWebglFailure(browser: Browser, site: string) {
+	const page = await browser.newPage();
+	await page.addInitScript(() => {
 		Object.defineProperty(HTMLCanvasElement.prototype, "getContext", {
 			value() {
 				throw new Error("Simulated WebGL initialization failure.");
 			},
 		});
 	});
-	await failedPage.goto(origin, { waitUntil: "networkidle" });
-	await expect(failedPage.getByRole("alert")).toContainText("WebGL2");
-	await expect(failedPage.getByRole("alert")).toContainText("盤面を表示できません");
-	await expect(failedPage.locator("#status")).toHaveText("ゲームを開始できません");
-	await expect(failedPage.locator("button:enabled, input:enabled, select:enabled")).toHaveCount(0);
-	await failedContext.close();
-	console.log(
-		"Real UI passed: desktop/touch, canvas selection/confirmation, rotation/zoom, all axes, cross-slice wins, CPU completion in both sizes and seats.",
-	);
-} finally {
-	await browser.close();
-	await new Promise<void>((done, reject) => {
-		server.close((error) => {
-			if (error === undefined) done();
-			else reject(error);
-		});
-	});
-}
-
-async function settled(page: Page) {
-	await expect(page.locator("#board")).toHaveAttribute("data-animating", "false");
-}
-
-async function newGame(page: Page, size: number, mode: string, human = "O") {
-	await page.locator("#size").selectOption(String(size));
-	await page.locator("#mode").selectOption(mode);
-	await page.locator("#human").selectOption(human);
-	await page.locator("#difficulty").selectOption(human === "O" ? "strong" : "simple");
-	await page.getByRole("button", { name: "この設定で新しく始める", exact: true }).click();
-	await page.locator('[data-axis="0"]').click();
-	await page.locator("#view-reset").click();
-}
-async function coordinateMove(page: Page, coordinate: number[]) {
-	await page.getByRole("button", { name: `w = ${coordinate[0]} を表示`, exact: true }).click();
-	await page.getByRole("button", { name: `(${coordinate.join(", ")}) 空`, exact: true }).click();
-	await page.locator("#confirm").click();
-}
-async function canvasSelect(page: Page, size: number, coordinate: number[]) {
-	await settled(page);
-	const canvas = page.locator("canvas");
-	await canvas.scrollIntoViewIfNeeded();
-	const box = await canvas.boundingBox();
-	if (box == null) throw new Error("Missing canvas.");
-	const camera = new PerspectiveCamera(36, box.width / box.height, 0.1, 100);
-	camera.position.z = 9 * Math.max(1, box.height / box.width);
-	camera.updateMatrixWorld();
-	const point = new Vector3(...coordinate.slice(1).map((value) => value - 1 - (size - 1) / 2))
-		.multiplyScalar(3 / (size - 1))
-		.applyEuler(new Euler(0.35, -0.55, 0.04))
-		.project(camera);
-	const position = { x: ((point.x + 1) * box.width) / 2, y: ((1 - point.y) * box.height) / 2 };
-	if (await page.evaluate(() => window.matchMedia("(pointer: coarse)").matches))
-		await canvas.tap({ position });
-	else await canvas.click({ position });
-}
-async function firstEmpty(page: Page, size: number) {
-	for (let slice = 1; slice <= size; slice += 1) {
-		await page.getByRole("button", { name: `w = ${slice} を表示`, exact: true }).click();
-		const names = await page.locator("#cell-list button:enabled").allTextContents();
-		if (names.length > 0) {
-			// 手前のセルを優先すると、背後のセルとの投影の重なりを避けやすい。
-			const coordinates = names.map((name) =>
-				name.slice(1, name.indexOf(")")).split(", ").map(Number),
-			);
-			coordinates.sort((a, b) => b[3] - a[3] || a[1] - b[1]);
-			return coordinates[0];
-		}
+	try {
+		await page.goto(site);
+		await expect(page.getByRole("alert")).toContainText("盤面を表示できません");
+		await expect(page.getByRole("alert")).toContainText("WebGL2");
+		await expect(page.locator("#turn-label")).toHaveText("ゲームを開始できません");
+		await expect(page.locator("button:enabled, input:enabled")).toHaveCount(0);
+	} finally {
+		await page.close();
 	}
-	throw new Error("No legal UI cell before terminal state.");
 }
+
+function axisButton(page: Page, axis: number) {
+	return page.locator(`#axis-buttons [data-axis="${axis}"]`);
+}
+
+function sliceButton(page: Page, slice: number) {
+	return page.locator(`#slice-buttons [data-slice="${slice}"]`);
+}
+
+async function openMenu(page: Page) {
+	await page.locator("#menu-button").click();
+	await expect(page.locator("#menu")).toBeVisible();
+}
+
+async function closeMenu(page: Page) {
+	await page.keyboard.press("Escape");
+	await expect(page.locator("#menu")).toBeHidden();
+}
+
+await main();

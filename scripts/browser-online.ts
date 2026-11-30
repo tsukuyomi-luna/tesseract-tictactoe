@@ -1,200 +1,236 @@
-import { mkdir } from "node:fs/promises";
-import { resolve } from "node:path";
+import { randomBytes } from "node:crypto";
+import { request as httpRequest } from "node:http";
+import { request as httpsRequest } from "node:https";
 
-import { chromium, expect } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import { expect } from "@playwright/test";
+import type { Browser, BrowserContext, Page } from "@playwright/test";
 
-import { startServer } from "./serve.ts";
+import {
+	launchChrome,
+	prepareOutput,
+	readArguments,
+	VIEWPORTS,
+	watchPage,
+} from "./browser/chrome.ts";
+import type { ViewportName } from "./browser/chrome.ts";
+import { openSite } from "./browser/dev-server.ts";
+import {
+	expectFitsViewport,
+	expectMarks,
+	finaleDone,
+	placeOnMinimap,
+	settled,
+	startOnline,
+} from "./browser/game-page.ts";
 
-const directory = process.argv.at(2);
-if (directory === undefined) throw new Error("Provide a screenshot directory.");
-const output = resolve(directory);
-await mkdir(output, { recursive: true });
-const url = process.argv.at(3);
-const server =
-	url === undefined ? await startServer(new URL("../_site/", import.meta.url), 0) : null;
-function siteUrl() {
-	if (url !== undefined) return url;
-	const address = server?.address();
-	if (address == null || typeof address === "string")
-		throw new Error("Expected a TCP server address.");
-	return `http://127.0.0.1:${address.port}`;
-}
-const site = siteUrl();
-const browser = await chromium.launch({
-	executablePath: "/usr/bin/google-chrome",
-	args: ["--no-sandbox", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"],
-});
-const errors: string[] = [];
-function monitor(page: Page) {
-	page.on("console", (message) => {
-		if (message.type() === "error") errors.push(message.text());
-	});
-	page.on("response", (response) => {
-		if (response.status() >= 400)
-			errors.push(`${response.status()} ${new URL(response.url()).pathname}`);
-	});
-	page.on("pageerror", (error) => errors.push(error.message));
-}
-async function capture(page: Page, filename: string) {
-	const summary = page.locator("details.accessible[open] > summary");
-	if (await summary.isVisible()) await summary.click();
-	await expect(page.locator("#board")).toHaveAttribute("data-animating", "false");
-	await page.screenshot({ path: resolve(output, filename), fullPage: true });
-}
-async function create(page: Page, size: number, mark: string) {
-	await page.goto(site);
-	await page.locator("#mode").selectOption("online");
-	await page.locator("#size").selectOption(String(size));
-	await page.locator("#human").selectOption(mark);
-	await page.locator("button[type=submit]").click();
-}
-async function connected(page: Page) {
-	await expect(page.locator("#connection")).toHaveText("接続済み", { timeout: 30000 });
-}
-async function place(page: Page, w: number, z: number) {
-	await page.locator('[data-axis="0"]').click();
-	await page.getByRole("button", { name: `w = ${w} を表示`, exact: true }).click();
-	const details = page.locator("details.accessible");
-	if ((await details.getAttribute("open")) == null) await details.locator("summary").click();
-	await page.getByRole("button", { name: `(${w}, 1, 1, ${z}) 空`, exact: true }).click();
-	await page.locator("#confirm").click();
-}
+type Capture = (page: Page, name: string) => Promise<void>;
+type Player = { page: Page; label: string };
 
-try {
-	const blocked = await browser.newContext();
+/** サーバーの再接続の待ち時間（1 + 2 + 4 + 8 秒）を越えて待つ。 */
+const GIVE_UP_TIMEOUT_MS = 30_000;
+
+async function main() {
+	const { output, url } = readArguments();
+	const capture = await prepareOutput(output);
+	const { site, stop } = await openSite(url);
+	const browser = await launchChrome();
 	try {
-		let signalingAttempted = false;
-		await blocked.routeWebSocket(/peerjs\.com/u, (socket) => {
-			signalingAttempted = true;
+		await checkCrossOriginRejected(site);
+		await checkUnreachableRoom(browser, site, capture);
+		await checkMatch(browser, site, 3, capture);
+		await checkMatch(browser, site, 4, capture);
+		console.log("Online checks passed.");
+	} finally {
+		await browser.close();
+		await stop();
+	}
+}
+
+/** 別のサイトのページからは部屋に接続できない。同じ要求でも自サイトの Origin なら接続できる。 */
+async function checkCrossOriginRejected(site: string) {
+	expect(await upgradeStatus(site, "https://example.com")).toBe(403);
+	expect(await upgradeStatus(site, new URL(site).origin)).toBe(101);
+}
+
+async function upgradeStatus(site: string, origin: string): Promise<number> {
+	const endpoint = new URL("/api/rooms/origin-check", site);
+	const request = (endpoint.protocol === "https:" ? httpsRequest : httpRequest)(endpoint, {
+		headers: {
+			Connection: "Upgrade",
+			Upgrade: "websocket",
+			"Sec-WebSocket-Version": "13",
+			"Sec-WebSocket-Key": randomBytes(16).toString("base64"),
+			Origin: origin,
+		},
+	});
+	const status = new Promise<number>((resolve, reject) => {
+		request.once("upgrade", (_, socket) => {
+			socket.destroy();
+			resolve(101);
+		});
+		request.once("response", (response) => {
+			response.resume();
+			resolve(response.statusCode ?? 0);
+		});
+		request.once("error", reject);
+	});
+	request.end();
+	return await status;
+}
+
+/** 部屋に届かないときは再接続を試み、諦めたら再接続と退室を案内する。 */
+async function checkUnreachableRoom(browser: Browser, site: string, capture: Capture) {
+	const context = await browser.newContext(VIEWPORTS.mobile);
+	const errors: string[] = [];
+	try {
+		let attempts = 0;
+		await context.routeWebSocket(/\/api\/rooms\//u, (socket) => {
+			attempts += 1;
 			return socket.close();
 		});
-		await blocked.route(/peerjs\.com/u, (route) => route.abort());
-		const page = await blocked.newPage();
+		const page = await context.newPage();
 		page.on("pageerror", (error) => errors.push(error.message));
-		await create(page, 3, "O");
-		await expect(page.locator("#connection")).toContainText("再接続", { timeout: 25000 });
-		expect(signalingAttempted).toBe(true);
+		await page.goto(site);
+		await startOnline(page, "とどかない部屋", 4);
+		await expect(page.locator("#notice")).toHaveText("再接続しています", { timeout: 10_000 });
+		await expect(page.locator("#lobby-state")).toHaveText("接続できません", {
+			timeout: GIVE_UP_TIMEOUT_MS,
+		});
+		expect(attempts).toBeGreaterThan(1);
+		await expect(page.locator("#retry")).toBeVisible();
 		await expect(page.locator("#confirm")).toBeDisabled();
-		await expect(page.locator("#retry")).toBeEnabled();
-		await capture(page, "online-signaling-blocked.png");
-		await page.locator("#retry").click();
+		await capture(page, "online-unreachable-mobile");
 		await page.locator("#leave").click();
-		await expect(page.locator("#online-panel")).toBeHidden();
-		await expect(page.locator("#mode")).toBeEnabled();
+		await expect(page.locator("#setup")).toBeVisible();
+		expect(new URL(page.url()).searchParams.has("room")).toBe(false);
+		expect(errors).toEqual([]);
 	} finally {
-		await blocked.close();
+		await context.close();
 	}
-	for (const [size, mark] of [
-		[3, "X"],
-		[4, "O"],
-	] as const) {
-		const hostContext = await browser.newContext({
-			viewport: { width: 1440, height: 1000 },
-			permissions: ["clipboard-read", "clipboard-write"],
-		});
-		const guestContext = await browser.newContext({
-			viewport: { width: 390, height: 844 },
-			hasTouch: true,
-			isMobile: true,
-		});
-		try {
-			const host = await hostContext.newPage();
-			const guest = await guestContext.newPage();
-			monitor(host);
-			monitor(guest);
-			await create(host, size, mark);
-			await expect(host.locator("#connection")).toContainText("招待を待って", { timeout: 25000 });
-			await host.bringToFront();
-			await host.locator("#copy-room").click();
-			const invite = await host.evaluate(() => navigator.clipboard.readText());
-			expect(invite).toBe(host.url());
-			await guest.goto(invite);
-			await connected(host);
-			await connected(guest);
-			const first = mark === "O" ? host : guest,
-				second = mark === "O" ? guest : host;
-			await expect(first.locator("#seats")).toContainText("あなた O ／ 相手 X");
-			await expect(second.locator("#cell-list button").first()).toBeDisabled();
-			for (const id of ["undo", "restart", "size", "human", "mode"])
-				await expect(host.locator("#" + id)).toBeDisabled();
-			await second.locator('[data-axis="2"]').click();
-			await place(first, 1, 1);
-			await expect(second.locator("#move-count")).toContainText("1 手");
-			await expect(second.locator("#slice-heading")).toHaveText("y = 1");
-			await expect(second.locator("#board")).toHaveAttribute("data-animating", "false");
-			await expect(second.locator(".recent-marker")).toBeVisible();
-			await expect(first.locator(".recent-marker")).toBeHidden();
-			await expect(first.locator("#slice-heading")).toHaveText("w = 1");
-			await guest.goto("about:blank");
-			await expect(host.locator("#connection")).toContainText(/切れ|接続できません/u, {
-				timeout: 30000,
-			});
-			await expect(host.locator("#cell-list button").last()).toBeDisabled();
-			const third = await browser.newContext();
-			try {
-				const page = await third.newPage();
-				await page.goto(invite);
-				await expect(page.locator("#connection")).toContainText("すでに対局相手", {
-					timeout: 30000,
-				});
-				await expect(page.locator("#confirm")).toBeDisabled();
-			} finally {
-				await third.close();
-			}
-			await guest.goto(invite);
-			await connected(guest);
-			await connected(host);
-			await guest.reload();
-			await connected(guest);
-			await connected(host);
-			await host.reload();
-			await expect(host.locator("#connection")).toContainText("招待を待って", { timeout: 25000 });
-			await guest.locator("#retry").click();
-			await connected(host);
-			await connected(guest);
-			await expect(host.locator("#move-count")).toContainText("1 手");
-			await expect(guest.locator("#move-count")).toContainText("1 手");
-			for (let w = 2; w <= size; w++) {
-				await place(second, w - 1, 2);
-				await place(first, w, 1);
-			}
-			const views = [
-				[host, "desktop"],
-				[guest, "mobile"],
-			] as const;
-			for (const [page, label] of views) {
-				await expect(page.locator("#status")).toContainText("○の勝利");
-				await expect(page.locator("#winning-lines")).toContainText(`(${size}, 1, 1, 1)`);
-				expect(
-					await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
-				).toBe(true);
-				await capture(page, `online-${size}-${label}.png`);
-			}
-			await first.locator("#rematch").click();
-			await expect(second.locator("#seats")).toContainText("相手が再戦");
-			await expect(second.locator("#status")).toContainText("勝利");
-			await second.locator("#rematch").click();
-			await expect(first.locator("#seats")).toContainText("あなた X ／ 相手 O · 第2局");
-			await place(second, 1, 1);
-			for (const [page, label] of views) {
-				await expect(page.locator("#move-count")).toContainText("1 手");
-				await capture(page, `online-${size}-rematch-${label}.png`);
-			}
-			await host.locator("#leave").click();
-			await expect(host.locator("#online-panel")).toBeHidden();
-			await guest.locator("#retry").click();
-			await expect(guest.locator("#connection")).toContainText("部屋が見つかりません", {
-				timeout: 25000,
-			});
-		} finally {
-			await guestContext.close();
-			await hostContext.close();
-		}
-	}
-	expect(errors).toEqual([]);
-	console.log("Online browser checks passed.");
-} finally {
-	await browser.close();
-	server?.close();
 }
+
+/**
+ * PC とスマホのふたりが合言葉で同じ部屋に入り、観戦・切断と再接続・決着・再戦・退室を通す。
+ * 3⁴ では PC が部屋を作って招待リンクを送り、4⁴ ではスマホが部屋を作って PC が合言葉を打つ。
+ */
+async function checkMatch(browser: Browser, site: string, size: 3 | 4, capture: Capture) {
+	const passphrase = `てすと${size}-${Date.now().toString(36)}`;
+	const origin = new URL(site).origin;
+	const errors: string[] = [];
+	const contexts: BrowserContext[] = [];
+	const open = async (name: ViewportName, permissions: string[] = []) => {
+		const context = await browser.newContext({ ...VIEWPORTS[name], permissions });
+		contexts.push(context);
+		const page = await context.newPage();
+		page.setDefaultTimeout(20_000);
+		watchPage(page, origin, errors);
+		return page;
+	};
+	try {
+		const desktop = await open("desktop", ["clipboard-read", "clipboard-write"]);
+		const mobile = await open("mobile");
+		const host: Player =
+			size === 3 ? { page: desktop, label: "desktop" } : { page: mobile, label: "mobile" };
+		const guest: Player =
+			size === 3 ? { page: mobile, label: "mobile" } : { page: desktop, label: "desktop" };
+
+		await host.page.goto(site);
+		await startOnline(host.page, passphrase, size);
+		await expect(host.page.locator("#lobby-state")).toHaveText("相手を待っています");
+		await expect(host.page.locator("#lobby-word")).toHaveText(passphrase);
+		await expect(host.page.locator("#turn")).toHaveText("");
+		await settled(host.page);
+		await capture(host.page, `online-${size}-waiting-${host.label}`);
+
+		const invite = `${site.replace(/\/$/u, "")}/?room=${encodeURIComponent(passphrase)}`;
+		if (size === 3) {
+			await host.page.locator("#copy-invite").click();
+			const copied = await host.page.evaluate(async () => await navigator.clipboard.readText());
+			expect(new URL(copied).searchParams.get("room")).toBe(passphrase);
+			await guest.page.goto(copied);
+		} else {
+			await guest.page.goto(site);
+			await startOnline(guest.page, passphrase, 3);
+		}
+		await expect(host.page.locator("#lobby")).toBeHidden();
+		await expect(guest.page.locator("#lobby")).toBeHidden();
+		await expectMarks(guest.page, 0);
+		await expect(guest.page.locator(".minimap-cell")).toHaveCount(size ** 4);
+		await expect(host.page.locator("#turn")).toHaveText("○あなたの番");
+		await expect(guest.page.locator("#turn")).toHaveText("○相手の番");
+		await expect(guest.page.locator("#confirm")).toBeDisabled();
+
+		await guest.page.locator('#axis-buttons [data-axis="2"]').click();
+		await placeOnMinimap(host.page, [1, 1, 1, 1]);
+		await expectMarks(guest.page, 1);
+		await expect(guest.page.locator("#slice-tag")).toHaveText("y = 1");
+		await settled(guest.page);
+		await expect(guest.page.locator(".latest-marker")).toBeVisible();
+		await expect(host.page.locator(".latest-marker")).toBeHidden();
+		await expect(host.page.locator("#slice-tag")).toHaveText("w = 1");
+
+		const spectator = await open("laptop");
+		await spectator.goto(invite);
+		await expect(spectator.locator("#room-watchers")).toHaveText("観戦中 · 1");
+		await expect(spectator.locator("#turn")).toHaveText("×の番");
+		await expectMarks(spectator, 1);
+		await expect(host.page.locator("#room-watchers")).toHaveText("観戦 1");
+		await capture(spectator, `online-${size}-spectator`);
+
+		await guest.page.goto("about:blank");
+		await expect(host.page.locator("#notice")).toHaveText("相手の接続が切れています");
+		await guest.page.goto(invite);
+		await expect(guest.page.locator("#turn")).toHaveText("×あなたの番");
+		await expectMarks(guest.page, 1);
+		await expect(host.page.locator("#notice")).toBeHidden();
+
+		await host.page.reload();
+		await expect(host.page.locator("#turn")).toHaveText("×相手の番");
+		await expectMarks(host.page, 1);
+
+		for (let value = 2; value <= size; value += 1) {
+			await placeOnMinimap(guest.page, [value - 1, 2, 2, size]);
+			await expectMarks(host.page, value * 2 - 2);
+			await placeOnMinimap(host.page, [value, 1, 1, 1]);
+		}
+		for (const [player, title] of [
+			[host, "あなたの勝ち"],
+			[guest, "あなたの負け"],
+		] as const) {
+			await finaleDone(player.page);
+			await expect(player.page.locator("#result-title")).toHaveText(title);
+			await expectFitsViewport(player.page);
+			await capture(player.page, `online-${size}-finale-${player.label}`);
+		}
+		await finaleDone(spectator);
+		await expect(spectator.locator("#result-title")).toHaveText("○ の勝ち");
+		await expect(spectator.locator("#next-game")).toBeDisabled();
+
+		await host.page.locator("#next-game").click();
+		await expect(host.page.locator("#next-game")).toHaveText("相手の同意を待っています");
+		await expect(guest.page.locator("#next-game")).toHaveText("再戦に応じる");
+		await guest.page.locator("#next-game").click();
+		await expect(guest.page.locator("#turn")).toHaveText("○あなたの番");
+		await expect(host.page.locator("#turn")).toHaveText("○相手の番");
+		await placeOnMinimap(guest.page, [1, 1, 1, 1]);
+		for (const player of [host, guest]) {
+			await expectMarks(player.page, 1);
+			await settled(player.page);
+			await capture(player.page, `online-${size}-rematch-${player.label}`);
+		}
+
+		await host.page.locator("#menu-button").click();
+		await host.page.locator("#menu-leave").click();
+		await expect(host.page.locator("#setup")).toBeVisible();
+		await expect(guest.page.locator("#lobby-state")).toHaveText("相手を待っています");
+		await startOnline(host.page, passphrase, size);
+		await expect(host.page.locator("#lobby")).toBeHidden();
+		await expect(guest.page.locator("#lobby")).toBeHidden();
+		await expectMarks(host.page, 1);
+		expect(errors).toEqual([]);
+	} finally {
+		for (const context of contexts) await context.close();
+	}
+}
+
+await main();
