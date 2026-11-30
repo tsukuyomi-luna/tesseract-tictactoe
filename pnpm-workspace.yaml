@@ -3,3 +3,6 @@ saveExact: true
 strictDepBuilds: true
 trustPolicy: no-downgrade
 trustPolicyIgnoreAfter: 10080
+allowBuilds:
+  "esbuild@0.28.2": true
+  "workerd@1.20261127.1": true

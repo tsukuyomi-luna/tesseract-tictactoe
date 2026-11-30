@@ -1,2 +1,4 @@
 node_modules/
 _site/
+.wrangler/
+src/worker/worker-configuration.d.ts

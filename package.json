@@ -7,19 +7,23 @@
 	"author": "Luna",
 	"type": "module",
 	"scripts": {
-		"dev": "node scripts/serve.ts",
+		"build": "wrangler deploy --dry-run --outdir .wrangler/dist",
+		"dev": "wrangler dev",
 		"format": "oxfmt",
 		"format:check": "oxfmt --check",
 		"knip": "knip",
 		"lint": "oxlint",
 		"lint:fix": "oxlint --fix",
-		"package:site": "node scripts/package-site.ts",
 		"test": "vitest run",
 		"test:browser": "node scripts/browser-smoke.ts",
 		"test:online": "node scripts/browser-online.ts",
-		"typecheck": "tsc --noEmit"
+		"typecheck": "wrangler types src/worker/worker-configuration.d.ts && tsc --noEmit && tsc --noEmit -p src/worker"
+	},
+	"dependencies": {
+		"valibot": "1.5.0"
 	},
 	"devDependencies": {
+		"@cloudflare/vitest-plugin": "1.10.0",
 		"@playwright/test": "1.65.1",
 		"@shun-shobon/oxfmt-config": "7.1.2",
 		"@shun-shobon/oxlint-config": "7.1.2",
@@ -34,7 +38,8 @@
 		"peerjs": "1.5.5",
 		"three": "0.187.0",
 		"typescript": "7.0.2",
-		"vitest": "5.1.2"
+		"vitest": "5.1.2",
+		"wrangler": "4.169.0"
 	},
 	"packageManager": "pnpm@12.23.0"
 }

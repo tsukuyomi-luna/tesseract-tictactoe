@@ -1,23 +1,33 @@
-import { cp, mkdir, readdir, rm } from "node:fs/promises";
+import { cp, glob, mkdir, rm } from "node:fs/promises";
+import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const root = new URL("../", import.meta.url);
-const destination = new URL("_site/", root);
-await rm(destination, { recursive: true, force: true });
-await mkdir(destination);
-for (const name of ["index.html", "style.css", "LICENSE"]) {
-	await cp(new URL(name, root), new URL(name, destination));
-}
-for (const layer of ["domain", "usecases", "ui"]) {
-	const source = new URL(`src/${layer}/`, root);
-	const target = new URL(`src/${layer}/`, destination);
-	await mkdir(target, { recursive: true });
-	for (const name of await readdir(source)) {
-		if (name.endsWith(".js")) await cp(new URL(name, source), new URL(name, target));
+/** ブラウザーが読むファイル。変換せずにそのまま配信する。 */
+const SITE_FILES = [
+	"index.html",
+	"style.css",
+	"LICENSE",
+	"public/**/*",
+	"src/domain/*.js",
+	"src/usecases/*.js",
+	"src/ui/**/*.js",
+	"vendor/three/*.js",
+	"vendor/three/LICENSE",
+];
+
+async function main() {
+	const root = fileURLToPath(new URL("../", import.meta.url));
+	const destination = `${root}_site/`;
+
+	await rm(destination, { recursive: true, force: true });
+	for (const pattern of SITE_FILES) {
+		for await (const file of glob(pattern, { cwd: root, withFileTypes: false })) {
+			const target = destination + file.replace(/^public\//u, "");
+			await mkdir(dirname(target), { recursive: true });
+			await cp(root + file, target, { recursive: true });
+		}
 	}
+	console.log(`Packaged site: ${destination}`);
 }
-await cp(new URL("vendor/", root), new URL("vendor/", destination), {
-	recursive: true,
-	filter: (source) => !source.endsWith(".ts"),
-});
-console.log(`Static site: ${fileURLToPath(destination)}`);
+
+await main();
