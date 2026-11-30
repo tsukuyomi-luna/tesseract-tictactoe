@@ -1,0 +1,225 @@
+import { chooseMove } from "../domain/cpu.js";
+import { toCoordinate } from "../domain/geometry.js";
+import {
+	createMatch,
+	isCpuTurn,
+	playCpu,
+	playHuman,
+	restart,
+	undoTurn,
+} from "../usecases/match.js";
+import { createRenderer } from "./renderer.js";
+
+/** @param {string} id */
+function element(id) {
+	const node = document.querySelector(`#${id}`);
+	if (!(node instanceof HTMLElement)) throw new TypeError(`Missing element: ${id}.`);
+	return node;
+}
+/** @param {string} id */
+function input(id) {
+	const node = element(id);
+	if (!(node instanceof HTMLInputElement)) throw new TypeError(`Expected input: ${id}.`);
+	return node;
+}
+/** @param {string} id */
+function select(id) {
+	const node = element(id);
+	if (!(node instanceof HTMLSelectElement)) throw new TypeError(`Expected select: ${id}.`);
+	return node;
+}
+/** @param {string} id */
+function button(id) {
+	const node = element(id);
+	if (!(node instanceof HTMLButtonElement)) throw new TypeError(`Expected button: ${id}.`);
+	return node;
+}
+const AXES = ["w", "x", "y", "z"];
+export function startGame() {
+	let match = createMatch({ mode: "cpu", human: "O", difficulty: "strong", size: 4 });
+	let axis = 0,
+		slice = 1;
+	/** @type {number | null} */
+	let selected = null;
+	/** @type {number | undefined} */
+	let cpuTimer;
+	const canvas = element("board");
+	if (!(canvas instanceof HTMLCanvasElement)) throw new TypeError("Expected board canvas.");
+	/** @type {ReturnType<typeof createRenderer>} */
+	let renderer;
+	try {
+		renderer = createRenderer(canvas, element("axis-labels"), selectCell);
+	} catch (error) {
+		const message = document.createElement("p");
+		message.setAttribute("role", "alert");
+		message.className = "initialization-error";
+		message.textContent =
+			"盤面を表示できません。WebGL2 の初期化に失敗しました。WebGL2 対応のブラウザーで、ハードウェアアクセラレーションの設定を確認して再読み込みしてください。";
+		element("stage").replaceChildren(message);
+		element("status").textContent = "ゲームを開始できません";
+		for (const control of document.querySelectorAll("button, input, select")) {
+			if (
+				control instanceof HTMLButtonElement ||
+				control instanceof HTMLInputElement ||
+				control instanceof HTMLSelectElement
+			)
+				control.disabled = true;
+		}
+		console.error(error);
+		return;
+	}
+	/** @param {number} cell */
+	function selectCell(cell) {
+		if (match.game.status !== "playing" || isCpuTurn(match) || match.game.board[cell] != null)
+			return;
+		selected = cell;
+		render();
+		button("confirm").focus({ preventScroll: true });
+	}
+	/** @param {number} next */
+	function changeSlice(next) {
+		slice = next;
+		selected = null;
+		render();
+	}
+	function render() {
+		const cpuTurn = isCpuTurn(match);
+		const game = match.game,
+			size = game.geometry.size;
+		renderer.update(game, axis, slice, selected, Number(input("opacity").value) / 100);
+		element("size-badge").textContent = `${size} × ${size} × ${size} × ${size}`;
+		element("slice-heading").textContent = `${AXES[axis]} = ${slice}`;
+		element("axes-summary").textContent =
+			`キューブ軸 ${AXES.filter((_, index) => index !== axis).join(" · ")} / 1 → ${size}`;
+		element("slice-label").textContent = `${AXES[axis]} 座標`;
+		input("slice").max = String(size);
+		input("slice").value = String(slice);
+		element("slice-value").textContent = String(slice);
+		for (const node of element("axis-buttons").querySelectorAll("button"))
+			node.setAttribute("aria-pressed", String(Number(node.dataset["axis"]) === axis));
+		element("slice-buttons").replaceChildren();
+		for (let value = 1; value <= size; value += 1) {
+			const node = document.createElement("button");
+			node.type = "button";
+			node.textContent = String(value);
+			node.setAttribute("aria-label", `${AXES[axis]} = ${value} を表示`);
+			node.setAttribute("aria-current", String(value === slice));
+			node.addEventListener("click", () => changeSlice(value));
+			element("slice-buttons").append(node);
+		}
+		const status = element("status");
+		status.replaceChildren();
+		status.dataset["player"] = game.status === "draw" ? "" : (game.winner ?? game.turn);
+		if (game.status === "draw") status.textContent = "引き分け";
+		else {
+			const mark = document.createElement("span");
+			mark.className = "mark";
+			mark.textContent = game.winner ?? game.turn;
+			status.append(mark, game.status === "won" ? "の勝利" : cpuTurn ? "CPU が思考中…" : "の手番");
+		}
+		element("move-count").textContent =
+			`${game.moves.length} 手 / ${size ** 4} セル · ${game.geometry.lines.length} 本の直線`;
+		element("selected").textContent =
+			selected == null ? "セルを選んでください" : `(${toCoordinate(selected, size).join(", ")})`;
+		button("confirm").textContent =
+			selected == null
+				? "この座標に置く"
+				: `この座標に置く (${toCoordinate(selected, size).join(", ")})`;
+		button("confirm").disabled = selected == null || cpuTurn || game.status !== "playing";
+		button("undo").disabled =
+			game.moves.length === 0 ||
+			(match.settings.mode === "cpu" &&
+				!game.moves.some((move) => move.player === match.settings.human));
+		element("cell-list").replaceChildren();
+
+		for (let cell = 0; cell < game.board.length; cell += 1) {
+			const coordinate = toCoordinate(cell, size);
+			if (coordinate[axis] !== slice) continue;
+			const node = document.createElement("button");
+			node.type = "button";
+			node.textContent = `(${coordinate.join(", ")}) ${game.board[cell] ?? "空"}`;
+			node.disabled = game.board[cell] != null || cpuTurn || game.status !== "playing";
+			node.setAttribute("aria-pressed", String(selected === cell));
+			node.addEventListener("click", () => selectCell(cell));
+			element("cell-list").append(node);
+		}
+		element("result").hidden = game.status !== "won";
+		element("winning-lines").replaceChildren();
+		for (const id of game.winningLines) {
+			const line = document.createElement("div");
+			line.className = "winning-line";
+			const currentAxis = axis;
+			const coordinates = game.geometry.lines[id].map((cell) => toCoordinate(cell, size));
+			const list = document.createElement("p");
+			list.textContent = coordinates.map((coordinate) => `(${coordinate.join(", ")})`).join(" → ");
+			line.append(list);
+			for (const value of new Set(coordinates.map((coordinate) => coordinate[currentAxis]))) {
+				const node = document.createElement("button");
+				node.type = "button";
+				node.textContent = `${AXES[axis]} = ${value}`;
+				node.addEventListener("click", () => changeSlice(value));
+				line.append(node);
+			}
+			element("winning-lines").append(line);
+		}
+	}
+	function scheduleCpu() {
+		window.clearTimeout(cpuTimer);
+		if (!isCpuTurn(match)) return;
+		const captured = match;
+		cpuTimer = window.setTimeout(() => {
+			const cell = chooseMove(captured.game, captured.settings.difficulty, Math.random);
+			match = playCpu(match, captured.revision, cell);
+			selected = null;
+			slice = toCoordinate(cell, match.game.geometry.size)[axis];
+			render();
+		}, 180);
+	}
+	function refresh() {
+		selected = null;
+		render();
+		scheduleCpu();
+	}
+	button("confirm").addEventListener("click", () => {
+		if (selected == null) return;
+		match = playHuman(match, selected);
+		refresh();
+	});
+	button("undo").addEventListener("click", () => {
+		match = undoTurn(match);
+		refresh();
+	});
+	button("restart").addEventListener("click", () => {
+		match = restart(match, match.settings);
+		slice = 1;
+		refresh();
+	});
+	element("settings").addEventListener("submit", (event) => {
+		event.preventDefault();
+		const size = Number(select("size").value);
+		const mode = select("mode").value;
+		const human = select("human").value;
+		const difficulty = select("difficulty").value;
+		if (
+			(size !== 3 && size !== 4) ||
+			(mode !== "cpu" && mode !== "local") ||
+			(human !== "O" && human !== "X") ||
+			(difficulty !== "strong" && difficulty !== "simple")
+		)
+			throw new Error("Invalid settings.");
+		match = restart(match, { size, mode, human, difficulty });
+		slice = 1;
+		refresh();
+	});
+	element("axis-buttons").addEventListener("click", (event) => {
+		if (event.target instanceof HTMLButtonElement) {
+			axis = Number(event.target.dataset["axis"]);
+			selected = null;
+			render();
+		}
+	});
+	input("slice").addEventListener("input", () => changeSlice(Number(input("slice").value)));
+	input("opacity").addEventListener("input", render);
+	button("view-reset").addEventListener("click", renderer.resetView);
+	render();
+}
