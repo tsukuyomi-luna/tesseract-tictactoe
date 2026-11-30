@@ -1,29 +1,50 @@
 import { shun_shobon } from "@shun-shobon/oxlint-config";
+import type { DummyRuleMap, OxlintOverride } from "oxlint";
+
+const LAYER_MESSAGE =
+	"レイヤーの依存方向に反します。AGENTS.md の「ディレクトリと依存方向」を参照してください。";
+
+function layer(files: string, forbidden: string[], rules: DummyRuleMap = {}): OxlintOverride {
+	return {
+		files: [files],
+		rules: {
+			"no-restricted-imports": [
+				"error",
+				{ patterns: [{ group: forbidden, message: LAYER_MESSAGE }] },
+			],
+			...rules,
+		},
+	};
+}
 
 export default shun_shobon(
 	{},
 	{
 		ignorePatterns: ["vendor/**"],
 		overrides: [
-			{
-				files: ["src/usecases/**/*.js"],
-				rules: {
-					"no-restricted-imports": [
-						"error",
-						{
-							patterns: [
-								{
-									group: ["**/ui/**", "**/vendor/**", "node:*", "three"],
-									message: "対局操作の依存方向に反します。AGENTS.md を参照してください。",
-								},
-							],
-						},
-					],
-				},
-			},
-			{
-				files: ["src/domain/**/*.js"],
-				rules: {
+			layer("src/ui/**/*.js", ["**/worker/**", "node:*", "valibot"]),
+			layer("src/worker/**/*.ts", ["**/ui/**", "**/vendor/**", "node:*", "three"]),
+			layer("src/usecases/**/*.js", [
+				"**/ui/**",
+				"**/worker/**",
+				"**/vendor/**",
+				"node:*",
+				"three",
+			]),
+			layer(
+				"src/domain/**/*.js",
+				[
+					"**/usecases/**",
+					"**/ui/**",
+					"**/worker/**",
+					"**/vendor/**",
+					"**/scripts/**",
+					"node:*",
+					"three",
+					"valibot",
+					"vitest",
+				],
+				{
 					"no-restricted-globals": [
 						"error",
 						"window",
@@ -38,28 +59,8 @@ export default shun_shobon(
 						"error",
 						{ object: "Math", property: "random", message: "乱数は引数で注入してください。" },
 					],
-					"no-restricted-imports": [
-						"error",
-						{
-							patterns: [
-								{
-									group: [
-										"**/usecases/**",
-										"**/ui/**",
-										"**/vendor/**",
-										"**/scripts/**",
-										"node:*",
-										"three",
-										"react",
-										"vitest",
-									],
-									message: "純粋なゲーム規則の依存方向に反します。AGENTS.md を参照してください。",
-								},
-							],
-						},
-					],
 				},
-			},
+			),
 		],
 	},
 );

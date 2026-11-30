@@ -27,7 +27,7 @@ export type ClientMessage = v.InferOutput<typeof ClientMessageSchema>;
 
 export type SeatIndex = 0 | 1;
 
-export type SeatView = {
+type SeatView = {
 	mark: Player;
 	claimed: boolean;
 	connected: boolean;

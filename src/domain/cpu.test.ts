@@ -79,7 +79,7 @@ describe("chooseMove", () => {
 	});
 
 	it("未知の難易度を拒否する", () => {
-		expect(() => chooseMove(createGame(), "simple" as Difficulty, () => 0)).toThrow(
+		expect(() => chooseMove(createGame(), "expert" as Difficulty, () => 0)).toThrow(
 			"Unknown difficulty.",
 		);
 	});

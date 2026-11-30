@@ -2,142 +2,185 @@
 <html lang="ja">
 	<head>
 		<meta charset="utf-8" />
-		<meta name="viewport" content="width=device-width,initial-scale=1" />
-		<meta name="theme-color" content="#080f20" />
-		<link rel="icon" href="data:," />
+		<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+		<meta name="theme-color" content="#101a29" />
+		<title>4次元まるばつ</title>
+		<meta
+			name="description"
+			content="4次元の盤で○と×を並べる。断面の軸を切り替えながら、まっすぐ・ななめ・超ななめの列を探す。"
+		/>
+		<meta property="og:type" content="website" />
+		<meta property="og:title" content="4次元まるばつ" />
+		<meta
+			property="og:description"
+			content="4次元の盤で○と×を並べる。断面の軸を切り替えながら、見えない列を探す。"
+		/>
+		<meta property="og:url" content="https://tesseract-tictactoe.tsukuyomi-luna.workers.dev/" />
+		<meta
+			property="og:image"
+			content="https://tesseract-tictactoe.tsukuyomi-luna.workers.dev/og-image.png"
+		/>
+		<meta property="og:image:width" content="1200" />
+		<meta property="og:image:height" content="630" />
+		<meta
+			property="og:image:alt"
+			content="金色の線でつながった4つの○が光る、4次元まるばつの立体盤面"
+		/>
+		<meta name="twitter:card" content="summary_large_image" />
+		<link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+		<link rel="apple-touch-icon" href="./apple-touch-icon.png" />
 		<link rel="stylesheet" href="./style.css" />
-		<title>TESSERACT | 四次元の三目・四目並べ</title>
 	</head>
 	<body>
-		<header>
-			<div class="mast">
-				<span class="moon" aria-hidden="true"></span>
-				<h1>四次元の三目・四目並べ</h1>
-				<a href="#settings">対局設定</a>
-			</div>
-		</header>
-		<main>
-			<section class="play-area" aria-label="ゲーム盤">
-				<div class="board-heading">
-					<h2>対局盤</h2>
-					<span id="size-badge"></span>
+		<div class="app" id="app" data-finale="none">
+			<header class="bar">
+				<button class="brand" id="new-game" type="button" aria-label="新しい対局">
+					<span class="moon" aria-hidden="true"></span><span class="brand-name">4次元まるばつ</span>
+				</button>
+				<div class="turn" id="turn" role="status" aria-live="polite">
+					<span class="turn-mark" id="turn-mark"></span><span id="turn-label"></span>
 				</div>
-				<div class="stage" id="stage">
-					<canvas id="board" aria-label="回転できる三次元盤面"></canvas>
-					<div id="axis-labels" aria-hidden="true"></div>
-					<div class="stage-top">
-						<span id="slice-heading"></span><span id="axes-summary"></span>
-					</div>
-					<button id="view-reset" class="view-reset" type="button">視点を戻す</button>
+				<div class="room-chip" id="room-chip" hidden>
+					<span class="room-word" id="room-word"></span>
+					<span class="room-watchers" id="room-watchers" aria-label="観戦者"></span>
 				</div>
-				<div class="slice-panel">
-					<div class="slice-title">
-						<span>スライス軸</span>
-						<div id="axis-buttons" class="segmented" aria-label="スライダーの次元">
-							<button type="button" data-axis="0">w</button
-							><button type="button" data-axis="1">x</button
-							><button type="button" data-axis="2">y</button
-							><button type="button" data-axis="3">z</button>
-						</div>
-					</div>
-					<label class="range-row"
-						><span id="slice-label">w 座標</span
-						><input
-							id="slice"
-							aria-label="スライス"
-							type="range"
-							min="1"
-							max="4"
-							value="1"
-							step="1" /><output id="slice-value"></output
-					></label>
-					<div id="slice-buttons" class="slice-buttons"></div>
-				</div>
-				<div class="display-controls">
-					<label
-						>空セルの濃さ
-						<input
-							id="opacity"
-							type="range"
-							min="10"
-							max="80"
-							value="42"
-							aria-label="空セルの濃さ" /></label
-					><label><input type="checkbox" id="ghosts" checked />隣の駒を表示</label>
-				</div>
-				<details class="accessible">
-					<summary>座標からセルを選ぶ</summary>
+				<button
+					class="menu-button"
+					id="menu-button"
+					type="button"
+					popovertarget="menu"
+					aria-label="メニュー"
+				>
+					<span aria-hidden="true"></span>
+				</button>
+			</header>
 
-					<div id="cell-list"></div>
-				</details>
-			</section>
-			<aside>
-				<section class="turn-card">
-					<div id="status" role="status" aria-live="polite"></div>
-					<p id="move-count" class="muted"></p>
-					<div id="online-panel" hidden>
-						<p id="connection" role="status"></p>
-						<p id="seats"></p>
-						<button id="copy-room" type="button">招待 URL をコピー</button>
-						<button id="rematch" type="button">再戦に同意する</button>
-						<button id="retry" type="button">再接続</button>
-						<button id="leave" type="button">退室</button>
-					</div>
-					<div class="selection">
-						<span>選択した座標 <small>(w, x, y, z)</small></span
-						><output id="selected">セルを選んでください</output>
-					</div>
-					<button id="confirm" class="primary" type="button" disabled>この座標に置く</button>
-					<div class="actions">
-						<button id="undo" type="button">一手戻す</button
-						><button id="restart" type="button">リセット</button>
-					</div>
-					<div id="result" hidden>
-						<h2>完成した直線</h2>
-						<div id="winning-lines"></div>
-					</div>
-				</section>
-				<section class="settings-card">
-					<h2>対局設定</h2>
-					<form id="settings">
-						<label
-							>盤面サイズ<select id="size">
-								<option value="4">4 × 4 × 4 × 4 · 四目並べ</option>
-								<option value="3">3 × 3 × 3 × 3 · 三目並べ</option>
-							</select></label
-						><label
-							>対局相手<select id="mode">
-								<option value="cpu">CPU と対局</option>
-								<option value="online">オンライン対局</option>
-								<option value="local">ふたりで対局</option>
-							</select></label
-						>
-						<div class="settings-row">
-							<label
-								>あなたの手番<select id="human">
-									<option value="O">先手 · O</option>
-									<option value="X">後手 · X</option>
-								</select></label
-							><label
-								>CPU の強さ<select id="difficulty">
-									<option value="weak">弱い</option>
-									<option value="normal" selected>ふつう</option>
-									<option value="strong">強い</option>
-								</select></label
-							>
+			<main class="table">
+				<section class="stage" id="stage" aria-label="立体盤面">
+					<canvas
+						id="board"
+						aria-label="ドラッグで回転、ピンチやホイールで拡大できる立体盤面"
+					></canvas>
+					<div class="overlay" id="overlay" aria-hidden="true"></div>
+					<p class="slice-tag" id="slice-tag" aria-hidden="true"></p>
+					<div class="notice" id="notice" role="status" hidden></div>
+					<div class="lobby" id="lobby" hidden>
+						<p class="lobby-word" id="lobby-word"></p>
+						<p class="lobby-state" id="lobby-state"></p>
+						<div class="lobby-actions">
+							<button type="button" id="copy-invite">招待リンクをコピー</button>
+							<button type="button" id="retry" hidden>再接続</button>
+							<button type="button" id="leave">退室</button>
 						</div>
-						<details id="online-disclosure" hidden>
-							<summary>オンライン接続とプライバシー</summary>
-							<p>
-								公開 PeerJS サービスで相手を探します。直接接続では相手に IP
-								アドレスが伝わる場合があります。
-							</p>
-						</details>
-						<button type="submit" class="new-game">この設定で新しく始める</button>
-					</form>
+					</div>
 				</section>
-			</aside>
-		</main>
+
+				<section class="minimap" id="minimap" aria-label="全体図">
+					<button class="minimap-expand" type="button" aria-label="全体図を拡げる"></button>
+					<div class="minimap-grid" role="group" aria-label="全体図のセル (w, x, y, z)"></div>
+					<p class="key-hint" aria-hidden="true">
+						<kbd>←</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>→</kbd>
+					</p>
+				</section>
+
+				<section class="dial" aria-label="断面">
+					<div class="axis-buttons" id="axis-buttons" role="group" aria-label="断面の軸">
+						<button type="button" data-axis="0" aria-pressed="true">w<small></small></button>
+						<button type="button" data-axis="1" aria-pressed="false">x<small></small></button>
+						<button type="button" data-axis="2" aria-pressed="false">y<small></small></button>
+						<button type="button" data-axis="3" aria-pressed="false">z<small></small></button>
+					</div>
+					<div class="slice-buttons" id="slice-buttons" role="group" aria-label="断面の位置"></div>
+				</section>
+
+				<section class="action" id="action">
+					<button class="confirm" id="confirm" type="button" disabled>
+						<span class="confirm-label">置く</span>
+						<span class="confirm-coordinate" id="confirm-coordinate"></span>
+						<kbd>Enter</kbd>
+					</button>
+					<div class="finale-bar" id="finale-bar" hidden>
+						<button type="button" id="skip-finale">スキップ<kbd>Esc</kbd></button>
+					</div>
+					<div class="result" id="result" hidden>
+						<div class="result-head">
+							<p class="result-title" id="result-title"></p>
+							<div
+								class="result-lines"
+								id="result-lines"
+								role="group"
+								aria-label="完成した列"
+							></div>
+						</div>
+						<p class="result-path" id="result-path"></p>
+						<div class="result-actions">
+							<button type="button" id="replay-finale">もう一度見る</button>
+							<button type="button" class="primary" id="next-game">もう一局</button>
+						</div>
+					</div>
+				</section>
+			</main>
+
+			<div class="menu" id="menu" popover>
+				<button type="button" id="undo" data-local>一手戻す<kbd>U</kbd></button>
+				<button type="button" id="restart" data-local>はじめから</button>
+				<button type="button" id="open-setup">新しい対局</button>
+				<button type="button" id="reset-view">視点を戻す<kbd>R</kbd></button>
+				<label class="menu-range"
+					>空セル<input id="empty-opacity" type="range" min="10" max="80" value="42"
+				/></label>
+				<label class="menu-toggle"><input id="ghosts" type="checkbox" checked />隣の断面の駒</label>
+				<button type="button" id="menu-copy-invite" data-online>招待リンクをコピー</button>
+				<button type="button" id="menu-leave" data-online>退室</button>
+			</div>
+
+			<dialog class="setup" id="setup" aria-labelledby="setup-title">
+				<form method="dialog" id="setup-form">
+					<h1 class="setup-title" id="setup-title">
+						<span class="moon" aria-hidden="true"></span>4次元まるばつ
+					</h1>
+					<fieldset class="choice" data-field="mode">
+						<legend>相手</legend>
+						<label><input type="radio" name="mode" value="cpu" checked /><span>CPU</span></label>
+						<label><input type="radio" name="mode" value="local" /><span>ふたりで</span></label>
+						<label><input type="radio" name="mode" value="online" /><span>オンライン</span></label>
+					</fieldset>
+					<fieldset class="choice" data-field="size">
+						<legend>盤</legend>
+						<label><input type="radio" name="size" value="4" checked /><span>4⁴</span></label>
+						<label><input type="radio" name="size" value="3" /><span>3⁴</span></label>
+					</fieldset>
+					<fieldset class="choice" data-field="human" data-for="cpu">
+						<legend>手番</legend>
+						<label><input type="radio" name="human" value="O" checked /><span>先手 ○</span></label>
+						<label><input type="radio" name="human" value="X" /><span>後手 ×</span></label>
+					</fieldset>
+					<fieldset class="choice" data-field="difficulty" data-for="cpu">
+						<legend>強さ</legend>
+						<label><input type="radio" name="difficulty" value="weak" /><span>弱い</span></label>
+						<label
+							><input type="radio" name="difficulty" value="normal" checked /><span
+								>ふつう</span
+							></label
+						>
+						<label><input type="radio" name="difficulty" value="strong" /><span>強い</span></label>
+					</fieldset>
+					<label class="passphrase" data-for="online">
+						<span>合言葉</span>
+						<input
+							id="passphrase"
+							name="passphrase"
+							type="text"
+							maxlength="40"
+							autocomplete="off"
+							enterkeyhint="go"
+						/>
+					</label>
+					<p class="setup-error" id="setup-error" role="alert" hidden></p>
+					<button type="submit" class="primary start" id="start" value="start">はじめる</button>
+				</form>
+			</dialog>
+		</div>
 		<script type="module" src="./src/ui/main.js"></script>
 	</body>
 </html>

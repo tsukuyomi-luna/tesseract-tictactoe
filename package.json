@@ -2,7 +2,7 @@
 	"name": "tesseract-tictactoe",
 	"version": "0.1.0",
 	"private": true,
-	"description": "任意の次元を切り替えて遊ぶ四次元三目・四目並べ",
+	"description": "断面の軸を切り替えて遊ぶ4次元の三目・四目並べ「4次元まるばつ」",
 	"license": "MIT",
 	"author": "Luna",
 	"type": "module",

@@ -7,7 +7,7 @@ export class GeometryError extends Error {
 }
 
 /** @param {number} size */
-export function validateSize(size) {
+function validateSize(size) {
 	if (!Number.isSafeInteger(size) || size < 2 || !Number.isSafeInteger(size ** 4)) {
 		throw new GeometryError("Size must be an integer of at least two with a safe cell count.");
 	}

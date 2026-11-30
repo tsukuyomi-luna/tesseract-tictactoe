@@ -1,3 +1,3 @@
-import { startGame } from "./controller.js";
+import { startApp } from "./app.js";
 
-startGame();
+startApp();
