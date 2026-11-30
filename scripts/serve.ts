@@ -8,7 +8,7 @@ export function startServer(root: URL, port: number) {
 			const pathname = new URL(request.url, "http://localhost").pathname;
 			const name = pathname === "/" ? "index.html" : pathname.slice(1);
 			const allowed =
-				/^(?:index\.html|style\.css|LICENSE|vendor\/three\/(?:three\.(?:module|core)\.js|LICENSE)|src\/(?:domain|usecases|ui)\/[a-z-]+\.js)$/u.test(
+				/^(?:index\.html|style\.css|LICENSE|vendor\/peerjs\/(?:peerjs\.min\.js|LICENSE)|vendor\/three\/(?:three\.(?:module|core)\.js|LICENSE)|src\/(?:domain|usecases|ui)\/[a-z-]+\.js)$/u.test(
 					name,
 				);
 			if (!allowed || (request.method !== "GET" && request.method !== "HEAD")) {

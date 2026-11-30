@@ -16,6 +16,7 @@
 		"package:site": "node scripts/package-site.ts",
 		"test": "vitest run",
 		"test:browser": "node scripts/browser-smoke.ts",
+		"test:online": "node scripts/browser-online.ts",
 		"typecheck": "tsc --noEmit"
 	},
 	"devDependencies": {
@@ -30,6 +31,7 @@
 		"oxfmt": "0.80.0",
 		"oxlint": "1.95.0",
 		"oxlint-tsgolint": "7.0.2009",
+		"peerjs": "1.5.5",
 		"three": "0.187.0",
 		"typescript": "7.0.2",
 		"vitest": "5.1.2"

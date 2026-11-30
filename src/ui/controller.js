@@ -1,4 +1,5 @@
 import { chooseMove } from "../domain/cpu.js";
+import { opponent } from "../domain/game.js";
 import { toCoordinate } from "../domain/geometry.js";
 import {
 	createMatch,
@@ -8,7 +9,10 @@ import {
 	restart,
 	undoTurn,
 } from "../usecases/match.js";
+import { createOnline } from "../usecases/online.js";
+import { connectRoom } from "./online-connection.js";
 import { createRenderer } from "./renderer.js";
+import { openRoom, RoomError, saveRoom } from "./room.js";
 
 /** @param {string} id */
 function element(id) {
@@ -68,10 +72,63 @@ export function startGame() {
 		console.error(error);
 		return;
 	}
+	let attempt = 0,
+		connected = false,
+		online = false;
+	/** @type {import('./room.js').Room|null} */
+	let room = null;
+	/** @type {ReturnType<typeof connectRoom>|null} */
+	let connection = null;
+	let fragment = "";
+	let initial = createOnline(4, "O");
+	function gameState() {
+		return online ? (room?.state.game ?? initial.game) : match.game;
+	}
+	function ownMark() {
+		return room?.seat === "guest" ? opponent(room.state.hostMark) : room?.state.hostMark;
+	}
+	function blocked() {
+		return online ? !connected || gameState().turn !== ownMark() : isCpuTurn(match);
+	}
+	/** @param {string} message @param {boolean} ready */
+	function updateOnline(message, ready) {
+		connected = ready;
+		element("connection").textContent = message;
+		selected = null;
+		render();
+	}
+	async function startOnline() {
+		const current = ++attempt;
+		connection?.stop();
+		connection = null;
+		online = true;
+		window.clearTimeout(cpuTimer);
+		updateOnline("接続中…", false);
+		try {
+			const opened = await openRoom(fragment, initial);
+			if (current !== attempt) return;
+			saveRoom(opened);
+			room = opened;
+			fragment = room.room;
+			history.replaceState(null, "", fragment);
+			slice = Math.min(slice, room.state.size);
+			render();
+			await import("../../vendor/peerjs/peerjs.min.js");
+			if (current !== attempt) return;
+			connection = connectRoom(opened, updateOnline);
+		} catch (error) {
+			if (current === attempt)
+				updateOnline(
+					error instanceof RoomError
+						? error.message
+						: "部屋を開けません。HTTPS とサイトデータの保存を許可して再接続してください。",
+					false,
+				);
+		}
+	}
 	/** @param {number} cell */
 	function selectCell(cell) {
-		if (match.game.status !== "playing" || isCpuTurn(match) || match.game.board[cell] != null)
-			return;
+		if (gameState().status !== "playing" || blocked() || gameState().board[cell] != null) return;
 		selected = cell;
 		render();
 		button("confirm").focus({ preventScroll: true });
@@ -83,8 +140,32 @@ export function startGame() {
 		render();
 	}
 	function render() {
-		const cpuTurn = isCpuTurn(match);
-		const game = match.game,
+		const cpuTurn = !online && isCpuTurn(match);
+		element("online-panel").hidden = !online;
+		for (const control of element("settings").querySelectorAll("select,button")) {
+			if (control instanceof HTMLSelectElement || control instanceof HTMLButtonElement)
+				control.disabled = online;
+		}
+		button("restart").disabled = online;
+		button("copy-room").hidden = room?.seat !== "host";
+		button("retry").hidden = connected;
+		const state = room?.state;
+		button("rematch").hidden = !state || state.game.status === "playing";
+		button("rematch").disabled = !connected || !room || room.state.votes.includes(room.seat);
+		if (room) {
+			select("size").value = String(room.state.size);
+			select("human").value = String(ownMark());
+			const mark = ownMark();
+			element("seats").textContent = mark
+				? `あなた ${mark} ／ 相手 ${opponent(mark)} · 第${room.state.round}局`
+				: "";
+			if (room.state.votes.length > 0)
+				element("seats").textContent += room.state.votes.includes(room.seat)
+					? " · 相手の再戦同意を待っています"
+					: " · 相手が再戦を希望しています";
+		} else element("seats").textContent = "";
+
+		const game = gameState(),
 			size = game.geometry.size;
 		renderer.update(game, axis, slice, selected, Number(input("opacity").value) / 100);
 		element("size-badge").textContent = `${size} × ${size} × ${size} × ${size}`;
@@ -125,8 +206,9 @@ export function startGame() {
 			selected == null
 				? "この座標に置く"
 				: `この座標に置く (${toCoordinate(selected, size).join(", ")})`;
-		button("confirm").disabled = selected == null || cpuTurn || game.status !== "playing";
+		button("confirm").disabled = selected == null || blocked() || game.status !== "playing";
 		button("undo").disabled =
+			online ||
 			game.moves.length === 0 ||
 			(match.settings.mode === "cpu" &&
 				!game.moves.some((move) => move.player === match.settings.human));
@@ -138,7 +220,7 @@ export function startGame() {
 			const node = document.createElement("button");
 			node.type = "button";
 			node.textContent = `(${coordinate.join(", ")}) ${game.board[cell] ?? "空"}`;
-			node.disabled = game.board[cell] != null || cpuTurn || game.status !== "playing";
+			node.disabled = game.board[cell] != null || blocked() || game.status !== "playing";
 			node.setAttribute("aria-pressed", String(selected === cell));
 			node.addEventListener("click", () => selectCell(cell));
 			element("cell-list").append(node);
@@ -181,24 +263,37 @@ export function startGame() {
 		scheduleCpu();
 	}
 	button("confirm").addEventListener("click", () => {
-		if (selected == null) return;
+		if (selected == null || blocked()) return;
+		if (online) {
+			connection?.act(selected);
+			return;
+		}
 		match = playHuman(match, selected);
 		refresh();
 	});
 	button("undo").addEventListener("click", () => {
+		if (online) return;
 		match = undoTurn(match);
 		refresh();
 	});
 	button("restart").addEventListener("click", () => {
+		if (online) return;
 		match = restart(match, match.settings);
 		slice = 1;
 		refresh();
 	});
 	element("settings").addEventListener("submit", (event) => {
 		event.preventDefault();
+		if (online) return;
 		const size = Number(select("size").value);
 		const mode = select("mode").value;
 		const human = select("human").value;
+		if (mode === "online") {
+			initial = createOnline(size, human);
+			slice = 1;
+			void startOnline();
+			return;
+		}
 		const difficulty = select("difficulty").value;
 		if (
 			(size !== 3 && size !== 4) ||
@@ -221,5 +316,53 @@ export function startGame() {
 	input("slice").addEventListener("input", () => changeSlice(Number(input("slice").value)));
 	input("opacity").addEventListener("input", render);
 	button("view-reset").addEventListener("click", renderer.resetView);
-	render();
+	function disclosure() {
+		element("online-disclosure").hidden = select("mode").value !== "online";
+	}
+	select("mode").addEventListener("change", disclosure);
+	button("copy-room").addEventListener("click", () => {
+		void navigator.clipboard.writeText(location.href).then(
+			() => {
+				button("copy-room").textContent = "コピーしました";
+			},
+			() => {
+				button("copy-room").textContent = "アドレスバーの URL をコピーしてください";
+			},
+		);
+	});
+	button("retry").addEventListener("click", () => {
+		void startOnline();
+	});
+	button("rematch").addEventListener("click", () => connection?.act(null));
+	button("leave").addEventListener("click", () => {
+		attempt += 1;
+		connection?.stop();
+		connection = null;
+		if (fragment) {
+			try {
+				sessionStorage.removeItem(fragment);
+			} catch (error) {
+				// 保存自体が禁止されているタブからもローカル対局へ戻れるようにする。
+				if (!(error instanceof DOMException && error.name === "SecurityError")) throw error;
+			}
+		}
+		fragment = "";
+		room = null;
+		online = false;
+		connected = false;
+		history.replaceState(null, "", location.pathname + location.search);
+		button("copy-room").textContent = "招待 URL をコピー";
+		select("mode").value = match.settings.mode;
+		select("size").value = String(match.settings.size);
+		select("human").value = match.settings.human;
+		disclosure();
+		slice = 1;
+		refresh();
+	});
+	if (location.hash.startsWith("#room=")) {
+		select("mode").value = "online";
+		disclosure();
+		fragment = location.hash;
+		void startOnline();
+	} else render();
 }

@@ -62,3 +62,14 @@ Actions の `uses` は具体的な実在タグを照会して指定し、`gh-act
 `undoTurn` はローカル対局で一手、CPU 対局で最後の人間の手まで戻します。人間後手の場合は CPU の開始手を残します。まだ人間が置いていない場合は盤面を変えず、revision を進めます。取り消し後も CPU 手番なら、呼び出し側は新しい revision で計算を開始します。
 
 テストは同じディレクトリの `*.test.ts` に置きます。直線集合は独立した全端点列挙と比較し、勝利は O・X とも全520本を実際の合法着手で完成させます。CPU を最善手探索として説明しないでください。現状は戦術と評価関数による選択です。
+
+## オンライン対局
+
+`src/usecases/online.js` は双方の着手と再戦同意を検証します。再接続時は各座席の操作履歴を突き合わせ、合法手を再生して盤面を復元します。自分が記録していない自分の操作は相手から追加できません。視点・スライス・セル選択は各端末だけで管理します。
+
+PeerJS はオンライン開始時にだけ読み込みます。固定版の開発依存を pnpm で更新し、`node_modules/peerjs/dist/peerjs.min.js` と `node_modules/peerjs/LICENSE` を `vendor/peerjs/` にコピーします。公開シグナリングを使う実ブラウザー検証はパッケージ作成後に実行します。第2引数に公開 URL を渡すと配信済みサイトを検査します。
+
+```bash
+pnpm test:online /tmp/tesseract-online
+pnpm test:online /tmp/tesseract-online https://tsukuyomi-luna.github.io/tesseract-tictactoe/
+```

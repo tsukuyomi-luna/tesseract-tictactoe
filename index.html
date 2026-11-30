@@ -80,6 +80,14 @@
 					<p class="eyebrow">YOUR CONSTELLATION</p>
 					<div id="status" role="status" aria-live="polite"></div>
 					<p id="move-count" class="muted"></p>
+					<div id="online-panel" hidden>
+						<p id="connection" role="status"></p>
+						<p id="seats"></p>
+						<button id="copy-room" type="button">招待 URL をコピー</button>
+						<button id="rematch" type="button">再戦に同意する</button>
+						<button id="retry" type="button">再接続</button>
+						<button id="leave" type="button">退室</button>
+					</div>
 					<div class="selection">
 						<span>選択した座標 <small>(w, x, y, z)</small></span
 						><output id="selected">セルを選んでください</output>
@@ -106,6 +114,7 @@
 						><label
 							>対局相手<select id="mode">
 								<option value="cpu">CPU と対局</option>
+								<option value="online">オンライン対局</option>
 								<option value="local">ふたりで対局</option>
 							</select></label
 						>
@@ -122,6 +131,10 @@
 								</select></label
 							>
 						</div>
+						<p id="online-disclosure" class="fine" hidden>
+							公開 PeerJS サービスで相手を探します。直接接続では相手に IP
+							アドレスが伝わる場合があります。
+						</p>
 						<button type="submit" class="new-game">この設定で新しく始める</button>
 						<p class="fine">設定は開始時に適用され、対局を最初から始めます。</p>
 					</form>

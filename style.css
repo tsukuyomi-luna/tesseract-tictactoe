@@ -570,3 +570,15 @@ footer {
 		box-shadow: 0 4px 30px #000b;
 	}
 }
+
+#online-panel {
+	border-block: 1px solid var(--border);
+	padding-block: 0.75rem;
+	margin-bottom: 1rem;
+}
+#online-panel p {
+	margin: 0 0 0.5rem;
+}
+#online-panel button {
+	margin-block: 0.2rem;
+}
