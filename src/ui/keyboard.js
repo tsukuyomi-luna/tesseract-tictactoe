@@ -23,7 +23,7 @@ const ARROWS = Object.freeze({
 
 /**
  * 画面のボタンに刻んだキーで、断面・カーソル・確定を操作する。
- * 文字入力やダイアログ、メニューの中では割り込まない。
+ * 文字入力中や、ダイアログ・メニューが開いている間は割り込まない。
  *
  * @param {KeyActions} actions
  */
@@ -31,7 +31,9 @@ export function attachKeyboard(actions) {
 	document.addEventListener("keydown", (event) => {
 		if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
 		const target = event.target instanceof Element ? event.target : null;
-		if (target?.closest("input, select, textarea, dialog, [popover]") != null) return;
+		if (target?.closest("input, select, textarea") != null) return;
+		// メニューや設定シートが開いている間は、Esc での閉じる操作をブラウザーに任せる。
+		if (document.querySelector(":popover-open, dialog[open]") != null) return;
 
 		const action = actionFor(event.key, target);
 		if (action == null) return;
