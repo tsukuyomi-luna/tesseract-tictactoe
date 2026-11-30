@@ -1,7 +1,14 @@
+import { DIFFICULTIES } from "../domain/cpu.js";
 import { createGame, play, undo } from "../domain/game.js";
 
-/** @typedef {Readonly<{mode: 'local' | 'cpu', human: import('../domain/game.js').Player, difficulty: import('../domain/cpu.js').Difficulty, size: 3 | 4}>} Settings */
-/** @typedef {Readonly<{game: import('../domain/game.js').Game, settings: Settings, revision: number}>} Match */
+/**
+ * @typedef {import('../domain/game.js').Game} Game
+ * @typedef {import('../domain/game.js').Player} Player
+ * @typedef {import('../domain/cpu.js').Difficulty} Difficulty
+ * @typedef {Readonly<{mode: 'local' | 'cpu', human: Player, difficulty: Difficulty, size: 3 | 4}>} Settings
+ * @typedef {Readonly<{game: Game, settings: Settings, revision: number}>} Match
+ */
+
 export class MatchError extends Error {
 	/** @param {string} message */
 	constructor(message) {
@@ -10,7 +17,10 @@ export class MatchError extends Error {
 	}
 }
 
-/** @param {Settings} settings @returns {Match} */
+/**
+ * @param {Settings} settings
+ * @returns {Match}
+ */
 export function createMatch(settings) {
 	validateSettings(settings);
 	return Object.freeze({
@@ -22,14 +32,12 @@ export function createMatch(settings) {
 
 /** @param {Settings} settings */
 function validateSettings(settings) {
-	if (
-		![3, 4].includes(settings.size) ||
-		!["local", "cpu"].includes(settings.mode) ||
-		!["O", "X"].includes(settings.human) ||
-		!["simple", "strong"].includes(settings.difficulty)
-	) {
-		throw new MatchError("Invalid match settings.");
-	}
+	const valid =
+		[3, 4].includes(settings.size) &&
+		["local", "cpu"].includes(settings.mode) &&
+		["O", "X"].includes(settings.human) &&
+		DIFFICULTIES.includes(settings.difficulty);
+	if (!valid) throw new MatchError("Invalid match settings.");
 }
 
 /** @param {Match} match */
@@ -41,33 +49,67 @@ export function isCpuTurn(match) {
 	);
 }
 
-/** @param {Match} match @param {number} cell @returns {Match} */
+/**
+ * @param {Match} match
+ * @param {number} cell
+ * @returns {Match}
+ */
 export function playHuman(match, cell) {
 	if (isCpuTurn(match)) throw new MatchError("It is the CPU turn.");
-	return Object.freeze({ ...match, game: play(match.game, cell), revision: match.revision + 1 });
+	return advance(match, play(match.game, cell));
 }
 
-/** @param {Match} match @param {number} revision @param {number} cell @returns {Match} */
+/**
+ * 非同期に計算した CPU の手を、計算開始時の revision が最新の場合だけ反映する。
+ *
+ * @param {Match} match
+ * @param {number} revision
+ * @param {number} cell
+ * @returns {Match}
+ */
 export function playCpu(match, revision, cell) {
-	// 非同期の呼び出し側は、計算開始時の revision を渡す。
 	if (revision !== match.revision) return match;
 	if (!isCpuTurn(match)) throw new MatchError("It is not the CPU turn.");
-	return Object.freeze({ ...match, game: play(match.game, cell), revision: match.revision + 1 });
+	return advance(match, play(match.game, cell));
 }
 
-/** @param {Match} match @returns {Match} */
+/**
+ * ローカル対局では一手、CPU 対局では最後の人間の手まで戻す。
+ *
+ * @param {Match} match
+ * @returns {Match}
+ */
 export function undoTurn(match) {
-	let count = Math.min(1, match.game.moves.length);
-	if (match.settings.mode === "cpu") {
-		const lastHuman = match.game.moves.findLastIndex(
-			(move) => move.player === match.settings.human,
-		);
-		count = lastHuman < 0 ? 0 : match.game.moves.length - lastHuman;
-	}
-	return Object.freeze({ ...match, game: undo(match.game, count), revision: match.revision + 1 });
+	return advance(match, undo(match.game, undoCount(match)));
 }
 
-/** @param {Match} match @param {Settings} settings @returns {Match} */
+/** @param {Match} match */
+export function canUndo(match) {
+	return undoCount(match) > 0;
+}
+
+/** @param {Match} match */
+function undoCount(match) {
+	const moves = match.game.moves;
+	if (match.settings.mode === "local") return Math.min(1, moves.length);
+	const lastHuman = moves.findLastIndex((move) => move.player === match.settings.human);
+	return lastHuman < 0 ? 0 : moves.length - lastHuman;
+}
+
+/**
+ * @param {Match} match
+ * @param {Settings} settings
+ * @returns {Match}
+ */
 export function restart(match, settings) {
 	return Object.freeze({ ...createMatch(settings), revision: match.revision + 1 });
+}
+
+/**
+ * @param {Match} match
+ * @param {Game} game
+ * @returns {Match}
+ */
+function advance(match, game) {
+	return Object.freeze({ ...match, game, revision: match.revision + 1 });
 }

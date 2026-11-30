@@ -40,7 +40,7 @@ function button(id) {
 }
 const AXES = ["w", "x", "y", "z"];
 export function startGame() {
-	let match = createMatch({ mode: "cpu", human: "O", difficulty: "strong", size: 4 });
+	let match = createMatch({ mode: "cpu", human: "O", difficulty: "normal", size: 4 });
 	let axis = 0,
 		slice = 1;
 	/** @type {number | null} */
@@ -310,7 +310,7 @@ export function startGame() {
 			(size !== 3 && size !== 4) ||
 			(mode !== "cpu" && mode !== "local") ||
 			(human !== "O" && human !== "X") ||
-			(difficulty !== "strong" && difficulty !== "simple")
+			(difficulty !== "weak" && difficulty !== "normal" && difficulty !== "strong")
 		)
 			throw new Error("Invalid settings.");
 		match = restart(match, { size, mode, human, difficulty });
