@@ -80,8 +80,8 @@ jobs:
       - name: Run | Unused code
         run: |
           pnpm knip
-  package:
-    name: Package static site
+  build:
+    name: Worker bundle
     runs-on: ubuntu-slim
     timeout-minutes: 10
     steps:
@@ -91,13 +91,13 @@ jobs:
           persist-credentials: false
       - name: Setup | Development environment
         uses: $/.github/actions/setup
-      - name: Run | Package static site
+      - name: Build | Worker dry run
         run: |
-          pnpm package:site
+          pnpm build
   browser:
-    name: Real UI browser tests
+    name: Browser tests
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - name: Setup | Checkout
         uses: actions/checkout@v7.0.1
@@ -105,16 +105,39 @@ jobs:
           persist-credentials: false
       - name: Setup | Development environment
         uses: $/.github/actions/setup
-      - name: Run | Real UI browser tests
+      - name: Run | Browser tests
         run: |
-          pnpm package:site
           pnpm test:browser "$SCREENSHOT_DIR"
         env:
           SCREENSHOT_DIR: ${{ runner.temp }}/screenshots
       - name: Upload | Screenshots
+        if: ${{ always() }}
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: game-screenshots
+          name: browser-screenshots
+          path: ${{ runner.temp }}/screenshots
+          if-no-files-found: error
+  online:
+    name: Online browser tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Setup | Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Setup | Development environment
+        uses: $/.github/actions/setup
+      - name: Run | Online browser tests
+        run: |
+          pnpm test:online "$SCREENSHOT_DIR"
+        env:
+          SCREENSHOT_DIR: ${{ runner.temp }}/screenshots
+      - name: Upload | Screenshots
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: online-screenshots
           path: ${{ runner.temp }}/screenshots
           if-no-files-found: error
   jactionlint:
@@ -166,7 +189,19 @@ jobs:
   status-check:
     name: All quality checks
     needs:
-      [format, lint, typecheck, test, knip, package, browser, jactionlint, zizmor, actions-lock]
+      [
+        format,
+        lint,
+        typecheck,
+        test,
+        knip,
+        build,
+        browser,
+        online,
+        jactionlint,
+        zizmor,
+        actions-lock,
+      ]
     if: ${{ always() }}
     runs-on: ubuntu-slim
     timeout-minutes: 5
@@ -175,3 +210,13 @@ jobs:
         env:
           RESULTS: ${{ toJSON(needs.*.result) }}
         run: jq -e 'all(.[]; . == "success")' <<< "$RESULTS"
+  deploy:
+    name: Deploy
+    needs: status-check
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    permissions:
+      contents: read
+    uses: $/.github/workflows/deploy.yml
+    secrets:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
