@@ -13,12 +13,13 @@
 		"format": "oxfmt",
 		"format:check": "oxfmt --check",
 		"knip": "knip",
-		"lint": "oxlint",
-		"lint:fix": "oxlint --fix",
+		"lint": "pnpm run types && oxlint",
+		"lint:fix": "pnpm run types && oxlint --fix",
 		"test": "vitest run",
 		"test:browser": "node scripts/browser-smoke.ts",
 		"test:online": "node scripts/browser-online.ts",
-		"typecheck": "wrangler types src/worker/worker-configuration.d.ts && tsc --noEmit && tsc --noEmit -p src/worker"
+		"typecheck": "pnpm run types && tsc --noEmit && tsc --noEmit -p src/worker",
+		"types": "wrangler types src/worker/worker-configuration.d.ts"
 	},
 	"dependencies": {
 		"valibot": "1.5.0"
