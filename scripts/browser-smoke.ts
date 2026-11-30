@@ -39,7 +39,7 @@ async function main() {
 	try {
 		for (const name of ["desktop", "mobile"] as const)
 			await checkPlay(browser, site, name, capture);
-		for (const name of ["laptop", "small"] as const)
+		for (const name of ["desktop", "laptop", "mobile", "small"] as const)
 			await checkLayout(browser, site, name, capture);
 		await checkMotion(browser, site, capture);
 		await checkDraw(browser, site);
@@ -352,7 +352,7 @@ async function checkStaleCpuReply(page: Page) {
 	expect(await markCount(page)).toBe(0);
 }
 
-/** PC とスマホの別の画面サイズでも、対局中・選択中・決着後・設定が収まること。 */
+/** PC とスマホの各画面サイズで、対局中・選択中・決着後・設定が収まること。 */
 async function checkLayout(browser: Browser, site: string, name: ViewportName, capture: Capture) {
 	const context = await browser.newContext(VIEWPORTS[name]);
 	const page = await context.newPage();
@@ -361,7 +361,7 @@ async function checkLayout(browser: Browser, site: string, name: ViewportName, c
 	try {
 		await page.goto(site);
 		await expectFitsViewport(page);
-		await capture(page, `${name}-setup`);
+		await capture(page, `layout-${name}-setup`);
 		await startLocal(page, { mode: "local", size: 4 });
 		const moves: Coordinate[] = [
 			[1, 2, 2, 2],
@@ -376,7 +376,10 @@ async function checkLayout(browser: Browser, site: string, name: ViewportName, c
 		await selectOnMinimap(page, [2, 2, 4, 1]);
 		await settled(page);
 		await expectFitsViewport(page);
-		await capture(page, `${name}-selection`);
+		await capture(page, `layout-${name}-selection`);
+		await openMenu(page);
+		await capture(page, `layout-${name}-menu`);
+		await closeMenu(page);
 
 		for (const value of [3, 4] as const) {
 			await placeOnMinimap(page, [value, 2, 2, 2]);
@@ -384,7 +387,7 @@ async function checkLayout(browser: Browser, site: string, name: ViewportName, c
 		}
 		await finaleDone(page);
 		await expectFitsViewport(page);
-		await capture(page, `${name}-finale`);
+		await capture(page, `layout-${name}-finale`);
 		expect(errors).toEqual([]);
 	} finally {
 		await context.close();
