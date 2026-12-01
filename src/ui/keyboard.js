@@ -49,7 +49,7 @@ export function attachKeyboard(actions) {
  */
 function actionFor(key, target) {
 	// ほかのボタンにフォーカスがあるときは、Enter や矢印をそのボタンの操作に任せる。
-	const onOtherButton = target?.closest("button:not(.minimap-cell)") != null;
+	const onButton = target?.closest("button") != null;
 	const lower = key.toLowerCase();
 
 	if (key === "Escape") return (actions) => actions.escape();
@@ -58,7 +58,7 @@ function actionFor(key, target) {
 	if (/^[1-9]$/u.test(key)) return (actions) => actions.slice(Number(key));
 	if (lower === "u") return (actions) => actions.undo();
 	if (lower === "r") return (actions) => actions.resetView();
-	if (onOtherButton) return null;
+	if (onButton) return null;
 
 	if (Object.hasOwn(ARROWS, key)) return (actions) => actions.move(ARROWS[key]);
 	if (key === "Enter" || key === " ") return (actions) => actions.confirm();

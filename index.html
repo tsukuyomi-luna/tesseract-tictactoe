@@ -59,6 +59,7 @@
 				<section class="stage" id="stage" aria-label="立体盤面">
 					<canvas
 						id="board"
+						tabindex="0"
 						aria-label="ドラッグで回転、ピンチやホイールで拡大できる立体盤面"
 					></canvas>
 					<div class="overlay" id="overlay" aria-hidden="true"></div>
@@ -73,14 +74,6 @@
 							<button type="button" id="leave">退室</button>
 						</div>
 					</div>
-				</section>
-
-				<section class="minimap" id="minimap" aria-label="全体図">
-					<button class="minimap-expand" type="button" aria-label="全体図を拡げる"></button>
-					<div class="minimap-grid" role="group" aria-label="全体図のセル (w, x, y, z)"></div>
-					<p class="key-hint" aria-hidden="true">
-						<kbd>←</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>→</kbd>
-					</p>
 				</section>
 
 				<section class="dial" aria-label="断面">
@@ -104,7 +97,7 @@
 					</div>
 					<div class="result" id="result" hidden>
 						<div class="result-head">
-							<p class="result-title" id="result-title"></p>
+							<h2 class="result-title" id="result-title"></h2>
 							<div
 								class="result-lines"
 								id="result-lines"

@@ -139,12 +139,3 @@ function noticeText(session) {
 	if (session.role === "player" && !session.opponentConnected) return "相手の接続が切れています";
 	return null;
 }
-
-/** @param {Session} session */
-export function resultTitle(session) {
-	const { game, viewer } = session;
-	if (game.status === "draw") return "引き分け";
-	if (game.winner == null) throw new Error("The game has not ended.");
-	if (viewer == null) return `${MARK_TEXT[game.winner]} の勝ち`;
-	return game.winner === viewer ? "あなたの勝ち" : "あなたの負け";
-}

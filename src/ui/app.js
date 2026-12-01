@@ -7,12 +7,11 @@ import { createControls } from "./controls.js";
 import { byId } from "./dom.js";
 import { createFinale } from "./finale.js";
 import { attachKeyboard } from "./keyboard.js";
-import { createMinimap } from "./minimap.js";
-import { createResultPanel } from "./result-panel.js";
+import { createResultPanel, resultTitle } from "./result-panel.js";
 import { startLocalSession } from "./sessions/local-session.js";
 import { startOnlineSession } from "./sessions/online-session.js";
 import { createSetupSheet } from "./setup-sheet.js";
-import { createStatusBar, resultTitle } from "./status-bar.js";
+import { createStatusBar } from "./status-bar.js";
 import {
 	AXIS_NAMES,
 	initialView,
@@ -60,7 +59,6 @@ export function startApp() {
 	let finaleState = "none";
 	let seenMoves = 0;
 
-	const minimap = createMinimap(byId("minimap", HTMLElement), { onSelect: selectFromMap });
 	const controls = createControls({
 		onAxis: changeAxis,
 		onSlice: changeSlice,
@@ -98,14 +96,12 @@ export function startApp() {
 			if (session == null || finaleState === "running") return;
 			view = moveCursor(view, direction, size());
 			render();
-			minimap.followFocus();
 		},
 		confirm,
 		undo,
 		resetView: () => board.resetView(),
 		escape() {
 			if (finaleState === "running") finale.skip();
-			else if (minimap.isExpanded()) minimap.setExpanded(false);
 			else changeCursor(null);
 		},
 	});
@@ -244,7 +240,6 @@ export function startApp() {
 			highlight: winning.size === 0 ? null : { cells: winning, visible: result.revealed },
 			lines: result.shapes.map((shape) => shape.cells),
 		});
-		minimap.render({ game, view, latest, winning: ended && !running ? winning : new Set() });
 		controls.render({
 			size: game.geometry.size,
 			view,
@@ -256,6 +251,7 @@ export function startApp() {
 		const sliceTag = byId("slice-tag", HTMLParagraphElement);
 		sliceTag.className = `slice-tag axis-${AXIS_NAMES[view.axis]}`;
 		sliceTag.textContent = `${AXIS_NAMES[view.axis]} = ${view.slice}`;
+		canvas.setAttribute("aria-description", `着手数 ${game.moves.length}`);
 		status.render(session);
 		app.dataset["phase"] = session == null ? "setup" : ended ? "ended" : "playing";
 		byId("confirm", HTMLButtonElement).hidden = ended;
@@ -269,7 +265,7 @@ export function startApp() {
 		const next =
 			current.kind === "online" ? onlineNext(current) : { label: "もう一局", disabled: false };
 		return {
-			title: resultTitle(current),
+			title: resultTitle(current, result),
 			shapes: result.shapes,
 			activeLine: result.activeLine,
 			next,
@@ -313,12 +309,6 @@ export function startApp() {
 	function pickFromBoard(cell) {
 		if (session == null || finaleState === "running") return;
 		if (session.game.status !== "playing" || session.game.board[cell] != null) return;
-		changeCursor(cell);
-	}
-
-	/** @param {number} cell */
-	function selectFromMap(cell) {
-		if (session == null || finaleState === "running") return;
 		changeCursor(cell);
 	}
 

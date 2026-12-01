@@ -1,15 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { toCoordinate, toIndex } from "../domain/geometry.js";
-import {
-	cellAtMinimap,
-	initialView,
-	minimapPosition,
-	moveCursor,
-	withAxis,
-	withCursor,
-	withSlice,
-} from "./view-state.js";
+import { initialView, moveCursor, withAxis, withCursor, withSlice } from "./view-state.js";
 
 describe("view-state", () => {
 	it("軸を替えると選択中のセルを含む断面を開く", () => {
@@ -25,21 +17,15 @@ describe("view-state", () => {
 		expect(withSlice(selected, 3)).toEqual({ axis: 0, slice: 3, cursor: null });
 	});
 
-	it.each([3, 4])("サイズ %i のミニマップ位置とセルが往復する", (size) => {
-		for (let cell = 0; cell < size ** 4; cell += 1) {
-			const { row, column } = minimapPosition(cell, size);
-			expect(cellAtMinimap(row, column, size)).toBe(cell);
-		}
-	});
-
-	it("矢印でミニマップ上を動き、小盤の境界を越えると w や x が変わる", () => {
-		let view = withCursor(initialView(), toIndex([1, 1, 4, 4], 4), 4);
-
-		view = moveCursor(view, "right", 4);
-		expect(toCoordinate(view.cursor ?? -1, 4)).toEqual([1, 2, 4, 1]);
-		view = moveCursor(view, "down", 4);
-		expect(toCoordinate(view.cursor ?? -1, 4)).toEqual([2, 2, 1, 1]);
-		expect(view.slice).toBe(2);
+	it.each([0, 1, 2, 3])("断面軸 %i と奥行きを保ち、横軸と縦軸を動かす", (axis) => {
+		const start = withCursor(withAxis(initialView(), axis, 4), toIndex([2, 2, 2, 2], 4), 4);
+		const right = moveCursor(start, "right", 4);
+		const up = moveCursor(right, "up", 4);
+		const expected = [2, 2, 2, 2];
+		for (const i of [0, 1, 2, 3].filter((candidate) => candidate !== axis).slice(0, 2))
+			expected[i] = 3;
+		expect(toCoordinate(up.cursor ?? -1, 4)).toEqual(expected);
+		expect(moveCursor(moveCursor(up, "down", 4), "left", 4)).toEqual(start);
 	});
 
 	it("端では動かず、未選択なら現在の断面の先頭から始める", () => {

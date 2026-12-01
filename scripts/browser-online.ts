@@ -18,9 +18,10 @@ import {
 	expectFitsViewport,
 	expectMarks,
 	finaleDone,
-	placeOnMinimap,
+	placeCell,
 	settled,
 	startOnline,
+	tapCell,
 } from "./browser/game-page.ts";
 
 type Capture = (page: Page, name: string) => Promise<void>;
@@ -155,13 +156,15 @@ async function checkMatch(browser: Browser, site: string, size: 3 | 4, capture: 
 		await expect(host.page.locator("#lobby")).toBeHidden();
 		await expect(guest.page.locator("#lobby")).toBeHidden();
 		await expectMarks(guest.page, 0);
-		await expect(guest.page.locator(".minimap-cell")).toHaveCount(size ** 4);
+		await expect(guest.page.locator("#slice-buttons button")).toHaveCount(size);
 		await expect(host.page.locator("#turn")).toHaveText("○あなたの番");
 		await expect(guest.page.locator("#turn")).toHaveText("○相手の番");
 		await expect(guest.page.locator("#confirm")).toBeDisabled();
 
 		await guest.page.locator('#axis-buttons [data-axis="2"]').click();
-		await placeOnMinimap(host.page, [1, 1, 1, 1]);
+		await tapCell(host.page, size, [1, 1, 1, 1]);
+		await expect(host.page.locator("#confirm-coordinate")).toHaveText("(1, 1, 1, 1)");
+		await host.page.locator("#confirm").click();
 		await expectMarks(guest.page, 1);
 		await expect(guest.page.locator("#slice-tag")).toHaveText("y = 1");
 		await settled(guest.page);
@@ -189,13 +192,13 @@ async function checkMatch(browser: Browser, site: string, size: 3 | 4, capture: 
 		await expectMarks(host.page, 1);
 
 		for (let value = 2; value <= size; value += 1) {
-			await placeOnMinimap(guest.page, [value - 1, 2, 2, size]);
+			await placeCell(guest.page, [value - 1, 2, 2, size]);
 			await expectMarks(host.page, value * 2 - 2);
-			await placeOnMinimap(host.page, [value, 1, 1, 1]);
+			await placeCell(host.page, [value, 1, 1, 1]);
 		}
 		for (const [player, title] of [
-			[host, "あなたの勝ち"],
-			[guest, "あなたの負け"],
+			[host, "W軸で勝利"],
+			[guest, "W軸で敗北"],
 		] as const) {
 			await finaleDone(player.page);
 			await expect(player.page.locator("#result-title")).toHaveText(title);
@@ -203,7 +206,7 @@ async function checkMatch(browser: Browser, site: string, size: 3 | 4, capture: 
 			await capture(player.page, `online-${size}-finale-${player.label}`);
 		}
 		await finaleDone(spectator);
-		await expect(spectator.locator("#result-title")).toHaveText("○ の勝ち");
+		await expect(spectator.locator("#result-title")).toHaveText("○の勝ち（W軸）");
 		await expect(spectator.locator("#next-game")).toBeDisabled();
 
 		await host.page.locator("#next-game").click();
@@ -212,7 +215,7 @@ async function checkMatch(browser: Browser, site: string, size: 3 | 4, capture: 
 		await guest.page.locator("#next-game").click();
 		await expect(guest.page.locator("#turn")).toHaveText("○あなたの番");
 		await expect(host.page.locator("#turn")).toHaveText("○相手の番");
-		await placeOnMinimap(guest.page, [1, 1, 1, 1]);
+		await placeCell(guest.page, [1, 1, 1, 1]);
 		for (const player of [host, guest]) {
 			await expectMarks(player.page, 1);
 			await settled(player.page);

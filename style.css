@@ -33,6 +33,7 @@ body {
 }
 
 h1,
+h2,
 p {
 	margin: 0;
 }
@@ -228,10 +229,9 @@ kbd {
 /* 盤と操作の配置。PCは右の列、スマホは盤の下に親指で届く操作を置く */
 .table {
 	display: grid;
-	grid-template-columns: minmax(0, 1fr) 300px;
-	grid-template-rows: auto auto minmax(0, 1fr);
+	grid-template-columns: minmax(0, 1fr) 260px;
+	grid-template-rows: auto minmax(0, 1fr);
 	grid-template-areas:
-		"stage minimap"
 		"stage dial"
 		"stage action";
 	gap: 16px 20px;
@@ -395,122 +395,6 @@ kbd {
 	max-width: 32em;
 }
 
-/* 全体図: 外側の行が w、列が x。各小盤の行が y、列が z */
-.minimap {
-	grid-area: minimap;
-	position: relative;
-	justify-self: center;
-	--slice: var(--w);
-}
-
-.minimap[data-axis="x"] {
-	--slice: var(--x);
-}
-.minimap[data-axis="y"] {
-	--slice: var(--y);
-}
-.minimap[data-axis="z"] {
-	--slice: var(--z);
-}
-
-.minimap-grid {
-	--cell: calc(196px / (var(--n) * var(--n)));
-	display: grid;
-	grid-template-columns: auto repeat(var(--n), auto);
-	gap: 5px;
-	align-items: center;
-	justify-items: center;
-}
-
-.minimap-board {
-	display: grid;
-	grid-template-columns: repeat(var(--n), var(--cell));
-	grid-auto-rows: var(--cell);
-	gap: 1px;
-	padding: 2px;
-	border-radius: 3px;
-	outline: 1px solid transparent;
-}
-
-.minimap-board.in-slice {
-	outline: 2px solid var(--slice);
-}
-
-.minimap-header {
-	font: 600 10px/1 var(--mono);
-}
-
-.minimap-key {
-	display: grid;
-	font: 600 9px/1.2 var(--mono);
-}
-
-.minimap-cell {
-	min-height: 0;
-	padding: 0;
-	border: 0;
-	border-radius: 2px;
-	background: #22324a;
-	font: 700 calc(var(--cell) * 0.8) / 1 var(--mono);
-	display: grid;
-	place-items: center;
-	position: relative;
-	color: var(--navy);
-}
-
-.minimap-cell.in-slice {
-	background: #33496a;
-}
-
-.minimap[data-axis="y"] .minimap-cell.in-slice,
-.minimap[data-axis="z"] .minimap-cell.in-slice {
-	box-shadow: inset 0 0 0 1px var(--slice);
-}
-
-.minimap-cell[data-mark="O"] {
-	background: var(--o);
-}
-
-.minimap-cell[data-mark="X"] {
-	background: var(--xmark);
-}
-
-.minimap-cell[aria-current="true"] {
-	outline: 2px solid var(--focus);
-	outline-offset: 1px;
-	z-index: 1;
-}
-
-.minimap-cell.latest::after {
-	content: "";
-	position: absolute;
-	right: -2px;
-	top: -2px;
-	width: 5px;
-	height: 5px;
-	border-radius: 50%;
-	background: var(--focus);
-	border: 1px solid var(--navy);
-}
-
-.minimap-cell.winning {
-	box-shadow: 0 0 0 2px #ffd36e;
-	z-index: 1;
-}
-
-.minimap-expand {
-	display: none;
-}
-
-.key-hint {
-	text-align: center;
-	margin-top: 6px;
-}
-
-.key-hint kbd {
-	margin: 0 2px;
-}
-
 /* 断面の軸と位置 */
 .dial {
 	grid-area: dial;
@@ -664,6 +548,7 @@ kbd {
 
 .result-lines {
 	display: flex;
+	flex-wrap: wrap;
 	gap: 6px;
 }
 
@@ -672,12 +557,6 @@ kbd {
 	font-size: 13px;
 	border-radius: 999px;
 	padding: 0 10px;
-}
-
-.result-lines button:disabled {
-	opacity: 1;
-	border-color: #ffd36e;
-	color: #ffd36e;
 }
 
 .result-lines button[aria-pressed="true"] {
@@ -877,14 +756,8 @@ kbd {
 	margin-top: 4px;
 }
 
-/* 演出中は盤を見るだけにする */
-.app[data-finale="running"] .minimap {
-	pointer-events: none;
-}
-
 @media (hover: none) {
-	kbd,
-	.key-hint {
+	kbd {
 		display: none;
 	}
 }
@@ -916,77 +789,6 @@ kbd {
 			"action";
 		gap: 8px;
 		padding: 8px 10px 10px;
-	}
-
-	.minimap {
-		grid-area: stage;
-		align-self: start;
-		justify-self: end;
-		margin: 8px;
-		padding: 4px;
-		background: rgb(16 26 41 / 0.85);
-		border-radius: 6px;
-		z-index: 2;
-	}
-
-	.minimap-grid {
-		--cell: calc(84px / (var(--n) * var(--n)));
-		gap: 2px;
-	}
-
-	.minimap-cell {
-		font-size: 0;
-		border-radius: 1px;
-	}
-
-	.minimap-board {
-		gap: 0.5px;
-		padding: 1px;
-	}
-
-	.minimap-header,
-	.minimap-key {
-		display: none;
-	}
-
-	.minimap-grid {
-		grid-template-columns: repeat(var(--n), auto);
-	}
-
-	.minimap-expand {
-		display: block;
-		position: absolute;
-		inset: 0;
-		min-height: 0;
-		opacity: 0;
-		z-index: 3;
-	}
-
-	.minimap[data-expanded="true"] {
-		align-self: center;
-		justify-self: center;
-		padding: 10px;
-		border: 1px solid var(--edge);
-		background: var(--navy);
-	}
-
-	.minimap[data-expanded="true"] .minimap-expand {
-		display: none;
-	}
-
-	.minimap[data-expanded="true"] .minimap-grid {
-		--cell: calc(min(76vw, 52dvh, 330px) / (var(--n) * var(--n)));
-		gap: 4px;
-		grid-template-columns: auto repeat(var(--n), auto);
-	}
-
-	.minimap[data-expanded="true"] .minimap-header,
-	.minimap[data-expanded="true"] .minimap-key {
-		display: grid;
-	}
-
-	.minimap[data-expanded="true"] .minimap-cell {
-		font-size: calc(var(--cell) * 0.75);
 	}
 
 	.slice-tag {

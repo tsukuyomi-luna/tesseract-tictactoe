@@ -14,10 +14,9 @@ import {
 	expectFitsViewport,
 	expectMarks,
 	finaleDone,
-	markCount,
-	placeOnMinimap,
+	placeCell,
 	pressKey,
-	selectOnMinimap,
+	selectCell,
 	settled,
 	startLocal,
 	tapCell,
@@ -27,7 +26,7 @@ import type { Coordinate } from "./browser/game-page.ts";
 type Capture = (page: Page, name: string) => Promise<void>;
 
 const AXES = ["w", "x", "y", "z"] as const;
-/** 勝者のない合法な満盤。表示の検証で256手分の描画を省くため、初期状態として差し込む。 */
+/** 勝者のない合法な満盤。この配置を交互に打って引き分ける。 */
 const DRAW_MARKS =
 	"OOOXOXOOXOXXXOXXOXOOOOXOXOXXOXXXXXOOOXOXXOXXXOOOOOXOXOXXOXOOXXOXXOOOOOXOOXXOOXOXOXXXXXOXXOOOXXOXOXOXXOXOOXXXOOOXXOXXXOOOXOXOOXXOOXXOOXOXXOOOXXOOXXOXOOXOOXXXOOXOXXOXXOOXXXXOOXOOOOXOOXOXXXOOXOOXOOXOXXOXXOOOXXOXXOXXXXOOOXXOXOOOXOXXOOOXOXOOOXXXOXOOXXXOOOXXXOXX";
 
@@ -68,8 +67,10 @@ async function checkPlay(browser: Browser, site: string, name: ViewportName, cap
 		await checkEmptyOpacity(page);
 		await checkCanvasSelection(page, name, capture);
 		await checkRotation(page, name === "mobile");
-		if (name === "desktop") await checkKeyboard(page);
-		await checkMinimap(page);
+		if (name === "desktop") {
+			await checkKeyboard(page);
+			await captureShapeFinales(page, capture);
+		}
 		for (const size of [4, 3] as const) await checkWin(page, name, size, capture);
 		for (const size of [4, 3] as const) {
 			for (const human of ["O", "X"] as const) await checkCpuGame(page, name, size, human, capture);
@@ -200,9 +201,9 @@ async function checkKeyboard(page: Page) {
 	await pressKey(page, "ArrowRight");
 	await expect(page.locator("#confirm-coordinate")).toHaveText("(1, 1, 3, 1)");
 	await pressKey(page, "ArrowRight");
-	await pressKey(page, "ArrowDown");
-	await expect(page.locator("#confirm-coordinate")).toHaveText("(1, 1, 4, 2)");
-	await expect(page.locator("#slice-tag")).toHaveText("y = 4");
+	await pressKey(page, "ArrowUp");
+	await expect(page.locator("#confirm-coordinate")).toHaveText("(2, 2, 3, 1)");
+	await expect(page.locator("#slice-tag")).toHaveText("y = 3");
 	await expectMarks(page, 0);
 	await pressKey(page, "Enter");
 	await expectMarks(page, 1);
@@ -216,28 +217,31 @@ async function checkKeyboard(page: Page) {
 	await pressKey(page, "r");
 }
 
-/** 全体図で選ぶと、そのセルを含む断面に移る。強調は断面軸ごとに変わる。 */
-async function checkMinimap(page: Page) {
-	await selectOnMinimap(page, [2, 3, 1, 4]);
-	await expect(page.locator("#slice-tag")).toHaveText("w = 2");
-	await expect(page.locator("#confirm")).toBeEnabled();
-	await expect(page.locator(".minimap-board.in-slice")).toHaveCount(4);
-	await axisButton(page, 3).click();
-	await expect(page.locator("#slice-tag")).toHaveText("z = 4");
-	await expect(page.locator(".minimap-board.in-slice")).toHaveCount(0);
-	await expect(page.locator(".minimap-cell.in-slice")).toHaveCount(64);
-	await expect(page.locator("#confirm-coordinate")).toHaveText("(2, 3, 1, 4)");
-	await axisButton(page, 0).click();
-	await pressKey(page, "Escape");
-	await expectMarks(page, 0);
+async function captureShapeFinales(page: Page, capture: Capture) {
+	const cases = [
+		{ file: "straight", shape: "Z軸", cell: (v: number) => [1, 1, 1, v] },
+		{ file: "diagonal", shape: "ななめ", cell: (v: number) => [1, 1, v, v] },
+		{ file: "spatial-diagonal", shape: "立体ななめ", cell: (v: number) => [1, v, v, v] },
+		{ file: "hyper-diagonal", shape: "超ななめ", cell: (v: number) => [v, v, v, v] },
+	] satisfies { file: string; shape: string; cell: (value: number) => Coordinate }[];
+	for (const { file, shape, cell } of cases) {
+		await startLocal(page, { mode: "local", size: 4 });
+		for (let v = 1; v <= 4; v++) {
+			await placeCell(page, cell(v));
+			if (v < 4) await placeCell(page, [v + 1, 2, 3, v]);
+		}
+		await finaleDone(page);
+		await expect(page.locator("#result-title")).toHaveText(`○の勝ち（${shape}）`);
+		await capture(page, `result-${file}`);
+	}
 }
 
 /** w だけが動く列で勝ち、演出のスキップ・再生と、全軸での見え方を確かめる。 */
 async function checkWin(page: Page, name: ViewportName, size: 3 | 4, capture: Capture) {
 	await startLocal(page, { mode: "local", size });
 	for (let value = 1; value <= size; value += 1) {
-		await placeOnMinimap(page, [value, 1, 1, 1]);
-		if (value < size) await placeOnMinimap(page, [value, 2, 2, size]);
+		await placeCell(page, [value, 1, 1, 1]);
+		if (value < size) await placeCell(page, [value, 2, 2, size]);
 	}
 	await expect(page.locator("#app")).toHaveAttribute("data-finale", "running");
 	await expect(page.locator("#result")).toBeHidden();
@@ -245,13 +249,12 @@ async function checkWin(page: Page, name: ViewportName, size: 3 | 4, capture: Ca
 	await page.locator("#skip-finale").click();
 	await finaleDone(page);
 
-	await expect(page.locator("#result-title")).toHaveText("○ の勝ち");
-	await expect(page.locator("#result-lines button")).toHaveText(["まっすぐ"]);
+	await expect(page.locator("#result-title")).toHaveText("○の勝ち（W軸）");
+	await expect(page.locator("#result-lines")).toBeHidden();
 	const path = Array.from({ length: size }, (_, index) => `(${index + 1}, 1, 1, 1)`).join(" → ");
 	await expect(page.locator("#result-path")).toHaveText(path);
 	await expect(axisButton(page, 0).locator("small")).toHaveText("↗");
 	await expect(axisButton(page, 1).locator("small")).toHaveText("=1");
-	await expect(page.locator(".minimap-cell.winning")).toHaveCount(size);
 	await expect(page.locator("#confirm")).toBeHidden();
 	await expectFitsViewport(page);
 	await capture(page, `${name}-${size}-finale`);
@@ -320,28 +323,29 @@ async function checkCpuGame(
 		await expect(page.locator(".latest-marker")).toBeVisible();
 	}
 	const ended = page.locator("#app[data-phase='ended']");
-	while (!(await ended.isVisible())) {
-		const before = await markCount(page);
-		await placeOnMinimap(page, await firstEmpty(page));
-		// 人間の手と CPU の応答の2手が置かれるか、どちらかで決着するまで待つ。
-		await expect
-			.poll(async () => (await ended.isVisible()) || (await markCount(page)) >= before + 2)
-			.toBe(true);
+	for (const coordinate of coordinates(size)) {
+		if (await ended.isVisible()) break;
+		await selectCell(page, coordinate);
+		if (await page.locator("#confirm").isDisabled()) continue;
+		await page.locator("#confirm").click();
+		await expect(page.locator("#turn-label")).toHaveText(/あなたの(番|勝ち|負け)|引き分け/u);
 	}
 	await finaleDone(page);
-	await expect(page.locator("#result-title")).toHaveText(/あなたの(勝ち|負け)/u);
+	const winner = await page.locator("#turn").getAttribute("data-player");
+	await expect(page.locator("#result-title")).toHaveText(
+		new RegExp(
+			`^([WXYZ]軸|ななめ|立体ななめ|超ななめ)で${winner === human ? "勝利" : "敗北"}$`,
+			"u",
+		),
+	);
 	console.log(`CPU game finished: ${name} ${size} ${human}`);
 	await capture(page, `${name}-${size}-cpu-${human}`);
 }
 
-async function firstEmpty(page: Page): Promise<Coordinate> {
-	const label = await page
-		.locator('.minimap-cell[data-mark=""]')
-		.first()
-		.getAttribute("aria-label");
-	const match = /^\((\d), (\d), (\d), (\d)\)/u.exec(label ?? "");
-	if (match == null) throw new Error("No empty cell on the minimap.");
-	return [Number(match[1]), Number(match[2]), Number(match[3]), Number(match[4])];
+function* coordinates(size: number): Generator<Coordinate> {
+	for (let w = 1; w <= size; w++)
+		for (let x = 1; x <= size; x++)
+			for (let y = 1; y <= size; y++) for (let z = 1; z <= size; z++) yield [w, x, y, z];
 }
 
 /** 後手の CPU 対局の初手を待つ間に別の対局へ移っても、古い応答は置かれない。 */
@@ -349,7 +353,7 @@ async function checkStaleCpuReply(page: Page) {
 	await startLocal(page, { mode: "cpu", size: 4, human: "X" });
 	await startLocal(page, { mode: "local", size: 3 });
 	await page.waitForTimeout(600);
-	expect(await markCount(page)).toBe(0);
+	await expectMarks(page, 0);
 }
 
 /** PC とスマホの各画面サイズで、対局中・選択中・決着後・設定が収まること。 */
@@ -371,9 +375,9 @@ async function checkLayout(browser: Browser, site: string, name: ViewportName, c
 			[2, 2, 2, 2],
 			[1, 1, 4, 4],
 		];
-		for (const move of moves) await placeOnMinimap(page, move);
+		for (const move of moves) await placeCell(page, move);
+		await selectCell(page, [2, 2, 4, 1]);
 		await axisButton(page, 1).click();
-		await selectOnMinimap(page, [2, 2, 4, 1]);
 		await settled(page);
 		await expectFitsViewport(page);
 		await capture(page, `layout-${name}-selection`);
@@ -382,12 +386,13 @@ async function checkLayout(browser: Browser, site: string, name: ViewportName, c
 		await closeMenu(page);
 
 		for (const value of [3, 4] as const) {
-			await placeOnMinimap(page, [value, 2, 2, 2]);
-			if (value === 3) await placeOnMinimap(page, [4, 4, 4, 1]);
+			await placeCell(page, [value, 2, 2, 2]);
+			if (value === 3) await placeCell(page, [4, 4, 4, 1]);
 		}
 		await finaleDone(page);
 		await expectFitsViewport(page);
 		await capture(page, `layout-${name}-finale`);
+		if (name === "laptop" || name === "small") await checkCpuGame(page, name, 4, "O", capture);
 		expect(errors).toEqual([]);
 	} finally {
 		await context.close();
@@ -402,8 +407,8 @@ async function checkMotion(browser: Browser, site: string, capture: Capture) {
 		await page.clock.install({ time: new Date("2030-01-01T00:00:00Z") });
 		await page.goto(site);
 		await startLocal(page, { mode: "local", size: 4 });
-		await placeOnMinimap(page, [1, 2, 2, 3]);
-		await selectOnMinimap(page, [1, 2, 3, 2]);
+		await placeCell(page, [1, 2, 2, 3]);
+		await selectCell(page, [1, 2, 3, 2]);
 		await settled(page);
 		await page.clock.pauseAt(new Date("2030-01-01T01:00:00Z"));
 
@@ -452,7 +457,7 @@ async function checkMotion(browser: Browser, site: string, capture: Capture) {
 		await page.locator("#ghosts").dispatchEvent("click");
 
 		await page.emulateMedia({ reducedMotion: "reduce" });
-		await selectOnMinimap(page, [2, 1, 3, 4]);
+		await selectCell(page, [2, 1, 3, 4]);
 		for (const [axis, slice] of [2, 1, 3, 4].entries()) {
 			await axisButton(page, axis).dispatchEvent("click");
 			await settled(page);
@@ -462,11 +467,10 @@ async function checkMotion(browser: Browser, site: string, capture: Capture) {
 		}
 		await page.locator("#confirm").dispatchEvent("click");
 		await expectMarks(page, 2);
-		await expect(page.locator('.minimap-cell[aria-label="(2, 1, 3, 4) ×"]')).toHaveCount(1);
 
 		for (const value of [2, 3, 4]) {
-			await placeOnMinimap(page, [value, 2, 2, 3]);
-			if (value < 4) await placeOnMinimap(page, [value, 4, 4, 4]);
+			await placeCell(page, [value, 2, 2, 3]);
+			if (value < 4) await placeCell(page, [value, 4, 4, 4]);
 		}
 		await expect(page.locator("#app")).toHaveAttribute("data-finale", "done");
 		await expect(page.locator("#result")).toBeVisible();
@@ -490,23 +494,17 @@ async function stageShot(page: Page, capture: Capture, name: string) {
 }
 
 async function checkDraw(browser: Browser, site: string) {
-	const page = await browser.newPage();
-	const own = DRAW_MARKS.split("").flatMap((mark, cell) => (mark === "O" ? [cell] : []));
-	const other = DRAW_MARKS.split("").flatMap((mark, cell) => (mark === "X" ? [cell] : []));
-	const moves = own.flatMap((cell, index) => [cell, other[index]]);
-	await page.route("**/src/usecases/match.js", async (route) => {
-		const response = await route.fetch();
-		const source = await response.text();
-		const replaced = source.replace(
-			"game: createGame(settings.size),",
-			`game: ${JSON.stringify(moves)}.reduce((game, cell) => play(game, cell), createGame(4)),`,
-		);
-		if (replaced === source) throw new Error("The draw fixture no longer matches match.js.");
-		await route.fulfill({ response, body: replaced });
-	});
+	const page = await browser.newPage({ reducedMotion: "reduce" });
+	const cells = [...coordinates(4)];
+	const circles = cells.filter((_, i) => DRAW_MARKS[i] === "O");
+	const crosses = cells.filter((_, i) => DRAW_MARKS[i] === "X");
 	try {
 		await page.goto(site);
 		await startLocal(page, { mode: "local", size: 4 });
+		for (const [i, cell] of circles.entries()) {
+			await placeCell(page, cell);
+			await placeCell(page, crosses[i]);
+		}
 		await expectMarks(page, 256);
 		await expect(page.locator("#turn")).toHaveText("引き分け");
 		await expect(page.locator("#turn-mark")).toHaveText("");

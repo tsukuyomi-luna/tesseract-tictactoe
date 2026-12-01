@@ -54,15 +54,22 @@ export async function startOnline(page: Page, passphrase: string, size: 3 | 4): 
 	await expect(page.locator("#setup")).toBeHidden();
 }
 
-/** 全体図のセルを押す。スマホの縮小表示では、先に全体図を拡げる。 */
-export async function selectOnMinimap(page: Page, coordinate: Coordinate): Promise<void> {
-	const expand = page.locator(".minimap-expand");
-	if (await expand.isVisible()) await expand.click();
-	await page.locator(`.minimap-cell[aria-label^="(${coordinate.join(", ")})"]`).click();
+/** z の断面で w を選び、w の断面で x と y を合わせる。 */
+export async function selectCell(page: Page, coordinate: Coordinate): Promise<void> {
+	const [w, x, y, z] = coordinate;
+	await page.locator("#board").focus();
+	await page.keyboard.press("z");
+	await page.keyboard.press(String(z));
+	await page.keyboard.press("ArrowRight");
+	for (let i = 1; i < w; i++) await page.keyboard.press("ArrowRight");
+	await page.keyboard.press("w");
+	for (let i = 1; i < x; i++) await page.keyboard.press("ArrowRight");
+	for (let i = 1; i < y; i++) await page.keyboard.press("ArrowUp");
+	await expect(page.locator("#confirm-coordinate")).toHaveText(`(${coordinate.join(", ")})`);
 }
 
-export async function placeOnMinimap(page: Page, coordinate: Coordinate): Promise<void> {
-	await selectOnMinimap(page, coordinate);
+export async function placeCell(page: Page, coordinate: Coordinate): Promise<void> {
+	await selectCell(page, coordinate);
 	await expect(page.locator("#confirm")).toBeEnabled();
 	await page.locator("#confirm").click();
 }
@@ -98,15 +105,8 @@ export async function tapCell(
 	else await canvas.click({ position });
 }
 
-/** 全体図に置かれている駒の数。確定前後の手数の検証に使う。 */
-export async function markCount(page: Page): Promise<number> {
-	return await page.locator('.minimap-cell[data-mark="O"], .minimap-cell[data-mark="X"]').count();
-}
-
 export async function expectMarks(page: Page, count: number): Promise<void> {
-	await expect(
-		page.locator('.minimap-cell[data-mark="O"], .minimap-cell[data-mark="X"]'),
-	).toHaveCount(count);
+	await expect(page.locator("#board")).toHaveAccessibleDescription(`着手数 ${count}`);
 }
 
 /** 盤と操作が画面に収まり、縦にも横にもスクロールしないこと。 */
@@ -129,10 +129,7 @@ export async function finaleDone(page: Page): Promise<void> {
 	await settled(page);
 }
 
-/** ボタンなどのフォーカスを外し、画面全体へのキー操作として押す。 */
+/** 盤にフォーカスしてキーを押す。 */
 export async function pressKey(page: Page, key: string): Promise<void> {
-	await page.evaluate(() => {
-		if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-	});
-	await page.keyboard.press(key);
+	await page.locator("#board").press(key);
 }

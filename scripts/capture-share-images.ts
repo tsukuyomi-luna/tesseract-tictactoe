@@ -1,8 +1,10 @@
 import { readFile } from "node:fs/promises";
 
+import { expect } from "@playwright/test";
+
 import { launchChrome } from "./browser/chrome.ts";
 import { openSite } from "./browser/dev-server.ts";
-import { finaleDone, placeOnMinimap, startLocal } from "./browser/game-page.ts";
+import { finaleDone, placeCell, startLocal } from "./browser/game-page.ts";
 
 const PUBLIC = new URL("../public/", import.meta.url);
 
@@ -24,10 +26,11 @@ async function captureOgImage(browser: Awaited<ReturnType<typeof launchChrome>>,
 	await page.goto(site);
 	await startLocal(page, { mode: "local", size: 4 });
 	for (let value = 1; value <= 4; value += 1) {
-		await placeOnMinimap(page, [1, value, value, 5 - value]);
-		if (value < 4) await placeOnMinimap(page, [value + 1, 2, 3, value]);
+		await placeCell(page, [1, value, value, 5 - value]);
+		if (value < 4) await placeCell(page, [value + 1, 2, 3, value]);
 	}
 	await finaleDone(page);
+	await expect(page.locator("#result-title")).toHaveText("○の勝ち（立体ななめ）");
 	await page.screenshot({ path: new URL("og-image.png", PUBLIC).pathname });
 	await page.close();
 }

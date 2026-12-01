@@ -1,5 +1,6 @@
 import { coordinateText } from "./coordinate-text.js";
 import { byId } from "./dom.js";
+import { AXIS_NAMES } from "./view-state.js";
 
 /**
  * @typedef {import('../domain/lines.js').LineShape} LineShape
@@ -11,8 +12,33 @@ import { byId } from "./dom.js";
  * }>} ResultFrame
  */
 
-/** 動く軸の本数ごとの呼び名。遊んだ人たちの呼び方に合わせる。 */
-const LINE_KINDS = Object.freeze(["まっすぐ", "ななめ", "立体ななめ", "超ななめ"]);
+/** @param {LineShape} shape */
+function shapeName(shape) {
+	switch (shape.movingCount) {
+		case 1:
+			return `${AXIS_NAMES[shape.axes.findIndex((axis) => axis.motion !== "fixed")].toUpperCase()}軸`;
+		case 2:
+			return "ななめ";
+		case 3:
+			return "立体ななめ";
+		case 4:
+			return "超ななめ";
+		default:
+			throw new Error("Invalid number of moving axes.");
+	}
+}
+
+/**
+ * @param {{game: Pick<import('../domain/game.js').Game, 'status' | 'winner'>, viewer: import('../domain/game.js').Player | null}} session
+ * @param {Pick<ResultFrame, 'shapes' | 'activeLine'>} result
+ */
+export function resultTitle({ game, viewer }, { shapes, activeLine }) {
+	if (game.status === "draw") return "引き分け";
+	if (game.winner == null) throw new Error("The game has not ended.");
+	const name = shapeName(shapes[activeLine]);
+	if (viewer == null) return `${game.winner === "O" ? "○" : "×"}の勝ち（${name}）`;
+	return `${name}で${game.winner === viewer ? "勝利" : "敗北"}`;
+}
 
 /**
  * 決着の結果と、完成した列の座標の並び。
@@ -21,7 +47,7 @@ const LINE_KINDS = Object.freeze(["まっすぐ", "ななめ", "立体ななめ"
  */
 export function createResultPanel({ onReplay, onNext, onLine }) {
 	const panel = byId("result", HTMLDivElement);
-	const title = byId("result-title", HTMLParagraphElement);
+	const title = byId("result-title", HTMLHeadingElement);
 	const lines = byId("result-lines", HTMLDivElement);
 	const path = byId("result-path", HTMLParagraphElement);
 	const next = byId("next-game", HTMLButtonElement);
@@ -42,14 +68,14 @@ export function createResultPanel({ onReplay, onNext, onLine }) {
 		title.textContent = frame.title;
 		next.textContent = frame.next.label;
 		next.disabled = frame.next.disabled;
+		lines.hidden = frame.shapes.length < 2;
 		lines.replaceChildren(
 			...frame.shapes.map((shape, index) => {
 				const button = document.createElement("button");
 				button.type = "button";
 				button.dataset["line"] = String(index);
-				button.textContent = LINE_KINDS[shape.movingCount - 1];
+				button.textContent = shapeName(shape);
 				button.setAttribute("aria-pressed", String(index === frame.activeLine));
-				button.disabled = frame.shapes.length === 1;
 				return button;
 			}),
 		);
