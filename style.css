@@ -640,6 +640,24 @@ kbd {
 	border-radius: 10px;
 }
 
+.setup-close {
+	position: absolute;
+	top: 12px;
+	right: 12px;
+	width: 44px;
+	min-height: 44px;
+	padding: 0;
+	background: none;
+	border-color: transparent;
+	color: var(--muted);
+	font-size: 26px;
+	line-height: 1;
+}
+
+.setup-close:enabled:hover {
+	color: var(--ink);
+}
+
 .setup::backdrop {
 	background: rgb(10 16 26 / 0.72);
 }

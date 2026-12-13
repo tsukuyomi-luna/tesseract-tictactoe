@@ -63,7 +63,10 @@ async function checkPlay(browser: Browser, site: string, name: ViewportName, cap
 		await expectFitsViewport(page);
 		await capture(page, `${name}-setup`);
 
+		await expect(page.locator("#setup-close")).toBeHidden();
+
 		await startLocal(page, { mode: "local", size: 4 });
+		await checkSetupDismiss(page);
 		await checkEmptyOpacity(page);
 		await checkCanvasSelection(page, name, capture);
 		await checkRotation(page, name === "mobile");
@@ -80,6 +83,23 @@ async function checkPlay(browser: Browser, site: string, name: ViewportName, cap
 	} finally {
 		await context.close();
 	}
+}
+
+/** 対局中に月から開いた設定は、×でも外側のタップでも対局へ戻れる。 */
+async function checkSetupDismiss(page: Page) {
+	const setup = page.locator("#setup");
+	const app = page.locator("#app");
+	await page.locator("#new-game").click();
+	await expect(setup).toBeVisible();
+	await page.locator("#setup-close").click();
+	await expect(setup).toBeHidden();
+	await expect(app).toHaveAttribute("data-phase", "playing");
+
+	await page.locator("#new-game").click();
+	await expect(setup).toBeVisible();
+	await page.mouse.click(4, 4);
+	await expect(setup).toBeHidden();
+	await expect(app).toHaveAttribute("data-phase", "playing");
 }
 
 async function checkEmptyOpacity(page: Page) {

@@ -21,11 +21,17 @@ export function createSetupSheet({ onStart }) {
 	const passphrase = byId("passphrase", HTMLInputElement);
 	const error = byId("setup-error", HTMLParagraphElement);
 	const start = byId("start", HTMLButtonElement);
+	const close = byId("setup-close", HTMLButtonElement);
 	let dismissible = false;
 
 	form.addEventListener("change", syncMode);
 	dialog.addEventListener("cancel", (event) => {
 		if (!dismissible) event.preventDefault();
+	});
+	close.addEventListener("click", dismiss);
+	// 対局中に開いた時は、シートの外側を押しても対局へ戻れるようにする。
+	dialog.addEventListener("click", (event) => {
+		if (event.target === dialog && isOutside(event)) dismiss();
 	});
 	form.addEventListener("submit", (event) => {
 		event.preventDefault();
@@ -34,6 +40,21 @@ export function createSetupSheet({ onStart }) {
 		dialog.close();
 		onStart(setup);
 	});
+
+	function dismiss() {
+		if (dismissible) dialog.close();
+	}
+
+	/** @param {MouseEvent} event */
+	function isOutside(event) {
+		const rect = dialog.getBoundingClientRect();
+		return (
+			event.clientX < rect.left ||
+			event.clientX > rect.right ||
+			event.clientY < rect.top ||
+			event.clientY > rect.bottom
+		);
+	}
 
 	/** @returns {Setup | null} */
 	function read() {
@@ -85,6 +106,7 @@ export function createSetupSheet({ onStart }) {
 	 */
 	function open(options) {
 		dismissible = options.dismissible;
+		close.hidden = !dismissible;
 		if (options.passphrase !== undefined) {
 			const online = form.querySelector('input[name="mode"][value="online"]');
 			if (online instanceof HTMLInputElement) online.checked = true;
