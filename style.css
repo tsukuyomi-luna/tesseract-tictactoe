@@ -615,8 +615,12 @@ kbd {
 	background: var(--board);
 }
 
+.menu-range {
+	white-space: nowrap;
+}
+
 .menu-range input {
-	width: 110px;
+	width: 96px;
 	accent-color: var(--w);
 }
 
@@ -762,10 +766,16 @@ kbd {
 	font-size: 17px;
 }
 
+.setup-note {
+	margin: 0 0 0 66px;
+	color: var(--muted);
+	font-size: 13px;
+}
+
 .setup-error {
 	color: #f0a39b;
 	font-size: 13px;
-	margin-left: calc(4em + 6px);
+	margin-left: 66px;
 }
 
 .start {

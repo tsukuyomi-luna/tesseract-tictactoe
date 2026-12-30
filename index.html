@@ -115,12 +115,14 @@
 			</main>
 
 			<div class="menu" id="menu" popover>
-				<button type="button" id="undo" data-local>一手戻す<kbd>U</kbd></button>
+				<button type="button" id="undo" data-local>
+					<span id="undo-label">一手戻す</span><kbd>U</kbd>
+				</button>
 				<button type="button" id="restart" data-local>はじめから</button>
 				<button type="button" id="open-setup">新しい対局</button>
 				<button type="button" id="reset-view">視点を戻す<kbd>R</kbd></button>
 				<label class="menu-range"
-					>空セル<input id="empty-opacity" type="range" min="10" max="80" value="42"
+					>空セルの濃さ<input id="empty-opacity" type="range" min="10" max="80" value="42"
 				/></label>
 				<label class="menu-toggle"><input id="ghosts" type="checkbox" checked />隣の断面の駒</label>
 				<button type="button" id="menu-copy-invite" data-online>招待リンクをコピー</button>
@@ -172,6 +174,7 @@
 							enterkeyhint="go"
 						/>
 					</label>
+					<p class="setup-note" data-for="online">部屋があれば、その盤で遊びます</p>
 					<p class="setup-error" id="setup-error" role="alert" hidden></p>
 					<button type="submit" class="primary start" id="start" value="start">はじめる</button>
 				</form>

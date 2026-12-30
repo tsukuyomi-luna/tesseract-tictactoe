@@ -407,6 +407,9 @@ export function startApp() {
 		for (const item of document.querySelectorAll("#menu [data-online]")) {
 			if (item instanceof HTMLElement) item.hidden = !online;
 		}
+		// CPU 対局では CPU の応手も一緒に戻るので、一手とは書かない。
+		byId("undo-label", HTMLSpanElement).textContent =
+			session?.kind === "cpu" ? "自分の手からやり直す" : "一手戻す";
 		byId("undo", HTMLButtonElement).disabled =
 			session == null ||
 			session.kind === "online" ||
