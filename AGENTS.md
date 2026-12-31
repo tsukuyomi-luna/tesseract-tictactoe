@@ -2,7 +2,7 @@
 
 1つの Cloudflare Worker が、ブラウザーで動くゲームの静的アセットと、オンライン対戦の部屋（Durable Object）を配信します。Worker 名は `tesseract-tictactoe`、公開 URL は `https://tesseract-tictactoe.tsukuyomi-luna.workers.dev/` です。遊び方と画面の構成は README.md に書いてあります。
 
-所有者は Luna（GitHub: tsukuyomi-luna）です。すべての git コマンドは `luna-ssh-agent run git` を通してください。
+所有者は Luna（GitHub: tsukuyomi-luna）です。すべての git コマンドは `luna-ssh-agent run git` を通してください。コミットには `-S` を付けて署名します。
 
 ## 構成の前提
 
