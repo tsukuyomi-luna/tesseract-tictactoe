@@ -6,3 +6,7 @@ trustPolicyIgnoreAfter: 10080
 allowBuilds:
   "esbuild@0.28.2": true
   "workerd@1.20261127.1": true
+# miniflare が固定している ws の脆弱性（GHSA-25qv-j4h4-x525、GHSA-w7p6-25gg-jppr）を避ける。
+# miniflare が 8.23.4 以降を使うようになったら外す。
+overrides:
+  "ws@>=8.0.0 <8.23.4": 8.23.4
