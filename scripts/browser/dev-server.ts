@@ -1,15 +1,22 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 /** wrangler の custom build と workerd の起動を待つ上限。 */
 const STARTUP_TIMEOUT_MS = 90_000;
+
+/** 手元の `wrangler dev` だけで使う、ルナの接続用のトークン。 */
+export const DEV_LUNA_TOKEN = "dev-luna-token";
 
 type DevServer = { url: string; stop: () => Promise<void> };
 
 /** `wrangler dev` を空いているポートで起動し、アセットと Durable Object をまとめて配信する。 */
 async function startDevServer(): Promise<DevServer> {
 	const port = await freePort();
+	const storage = await mkdtemp(join(tmpdir(), "tesseract-dev-"));
 	const child = spawn(
 		"pnpm",
 		[
@@ -21,6 +28,11 @@ async function startDevServer(): Promise<DevServer> {
 			"--port",
 			String(port),
 			"--show-interactive-dev-session=false",
+			// 前回の部屋や呼び出しを引き継がないよう、保存先を毎回新しくする。
+			"--persist-to",
+			storage,
+			"--var",
+			`LUNA_TOKEN:${DEV_LUNA_TOKEN}`,
 		],
 		{
 			cwd: new URL("../../", import.meta.url),
@@ -51,11 +63,13 @@ async function startDevServer(): Promise<DevServer> {
 	});
 
 	const stop = async () => {
-		if (child.exitCode != null || child.pid === undefined) return;
-		const exited = once(child, "exit");
-		// pnpm・wrangler・workerd をまとめて止めるため、プロセスグループへ送る。
-		process.kill(-child.pid, "SIGTERM");
-		await exited;
+		if (child.exitCode == null && child.pid !== undefined) {
+			const exited = once(child, "exit");
+			// pnpm・wrangler・workerd をまとめて止めるため、プロセスグループへ送る。
+			process.kill(-child.pid, "SIGTERM");
+			await exited;
+		}
+		await rm(storage, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 	};
 	try {
 		await ready;

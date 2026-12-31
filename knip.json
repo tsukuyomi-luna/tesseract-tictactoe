@@ -1,4 +1,4 @@
 {
-	"entry": ["scripts/*.ts"],
+	"entry": ["scripts/*.ts", "src/luna/host.ts", "src/luna/table.ts"],
 	"project": ["src/**/*.{js,ts}", "scripts/**/*.ts", "*.config.ts"]
 }

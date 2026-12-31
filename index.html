@@ -65,10 +65,18 @@
 					<div class="overlay" id="overlay" aria-hidden="true"></div>
 					<p class="slice-tag" id="slice-tag" aria-hidden="true"></p>
 					<div class="notice" id="notice" role="status" hidden></div>
+					<div class="luna" id="luna" hidden>
+						<img src="./luna.webp" alt="" width="40" height="40" />
+						<p class="luna-text" id="luna-text" role="status"></p>
+					</div>
 					<div class="lobby" id="lobby" hidden>
 						<p class="lobby-word" id="lobby-word"></p>
 						<p class="lobby-state" id="lobby-state"></p>
 						<div class="lobby-actions">
+							<button class="call-luna" type="button" id="call-luna" hidden>
+								<img src="./luna.webp" alt="" width="28" height="28" />
+								<span id="call-luna-label">ルナを呼ぶ</span>
+							</button>
 							<button type="button" id="copy-invite">招待リンクをコピー</button>
 							<button type="button" id="retry" hidden>再接続</button>
 							<button type="button" id="leave">退室</button>

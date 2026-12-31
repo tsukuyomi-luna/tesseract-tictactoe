@@ -14,5 +14,5 @@
 		"noUncheckedIndexedAccess": false
 	},
 	"include": ["src", "scripts", "*.config.ts"],
-	"exclude": ["src/worker"]
+	"exclude": ["src/worker", "src/luna"]
 }

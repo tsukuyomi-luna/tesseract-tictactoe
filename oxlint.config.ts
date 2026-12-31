@@ -24,6 +24,7 @@ export default shun_shobon(
 		overrides: [
 			layer("src/ui/**/*.js", ["**/worker/**", "node:*", "valibot"]),
 			layer("src/worker/**/*.ts", ["**/ui/**", "**/vendor/**", "node:*", "three"]),
+			layer("src/luna/**/*.ts", ["**/ui/**", "**/vendor/**", "three", "valibot"]),
 			layer("src/usecases/**/*.js", [
 				"**/ui/**",
 				"**/worker/**",

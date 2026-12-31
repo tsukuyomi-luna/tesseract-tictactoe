@@ -18,7 +18,7 @@
 		"test": "vitest run",
 		"test:browser": "node scripts/browser-smoke.ts",
 		"test:online": "node scripts/browser-online.ts",
-		"typecheck": "pnpm run types && tsc --noEmit && tsc --noEmit -p src/worker",
+		"typecheck": "pnpm run types && tsc --noEmit && tsc --noEmit -p src/worker && tsc --noEmit -p src/luna",
 		"types": "wrangler types src/worker/worker-configuration.d.ts"
 	},
 	"dependencies": {

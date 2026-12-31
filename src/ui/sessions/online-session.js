@@ -182,6 +182,13 @@ export function startOnlineSession({ passphrase, size }, onChange) {
 		get rejection() {
 			return rejection;
 		},
+		/** 呼び出したルナの様子。呼んでいなければ null。 */
+		get luna() {
+			return room?.luna ?? null;
+		},
+		get opponentIsLuna() {
+			return room?.luna?.state === "seated" && room.luna.seat !== seat;
+		},
 		get waitingForOpponent() {
 			return room?.seats.some((entry) => !entry.claimed) ?? false;
 		},
@@ -212,6 +219,9 @@ export function startOnlineSession({ passphrase, size }, onChange) {
 		},
 		rematch() {
 			send({ type: "rematch" });
+		},
+		callLuna() {
+			send({ type: "call-luna" });
 		},
 		leave() {
 			if (socket?.readyState === WebSocket.OPEN) {

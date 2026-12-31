@@ -47,7 +47,7 @@ gh-actions-lock --no-fix
 - `pnpm capture:share-images` は実際の画面で決着を再現し、`public/og-image.png`（1200 × 630）と `public/apple-touch-icon.png` を作り直します。画面の見た目を変えたら実行してください。
 - 認証済み環境での `zizmor .` は、`GH_TOKEN` を渡すとオンライン監査も行います。
 
-Cloudflare への deploy は GitHub Actions が行います。main への push で CI がすべて通った後、または Deploy ワークフローの手動実行で、`wrangler deploy` を実行します。repo secrets の `CLOUDFLARE_API_TOKEN` と `CLOUDFLARE_ACCOUNT_ID` が必要です。CI の branch protection には `All quality checks` を登録してください。
+Cloudflare への deploy は GitHub Actions が行います。main への push で CI がすべて通った後、または Deploy ワークフローの手動実行で、`wrangler deploy` を実行します。repo secrets の `CLOUDFLARE_API_TOKEN` と `CLOUDFLARE_ACCOUNT_ID` が必要です。Worker には、ルナの側のプログラムを認証する secret `LUNA_TOKEN` を `wrangler secret put` で登録しておきます。CI の branch protection には `All quality checks` を登録してください。
 
 Actions の `uses` は具体的な実在タグを照会して指定し、`gh-actions-lock` で `.github/workflows/actions.lock` を生成します。jactionlint と zizmor の指摘は抑止して通さず、原因を修正します。
 
@@ -69,7 +69,7 @@ PC では直線・ななめ・立体ななめ・超ななめを実際にそろ�
 
 ほかに 1280 × 720 と 360 × 640 で設定・選択中・決着後の画面が縦にも横にもスクロールせずに収まることと、CPU 対局が完局することを確かめます。時計を止めたページでは、軸と断面の切り替えの開始・中間・終了のフレームとマーカーの移動、移動中のクリックが選択を変えないこと、動きを減らす設定で全軸の選択保持と確定、演出を省いた決着を検査します。
 
-`pnpm test:online` は別々のブラウザーコンテキストで、PC とスマホのふたりが合言葉で同じ部屋に入る流れを 3⁴ と 4⁴ で確かめます。3⁴ では PC が部屋を作って招待リンクを送り、4⁴ ではスマホが部屋を作って PC が合言葉を入力します。着手の同期と端末ごとの断面、直近の相手の手のマーカー、観戦者、切断と同じ席への再接続、再読み込み、決着の演出、再戦の同意と先後の交代、退室と空いた席への再入室を検査します。別オリジンからの WebSocket 接続が 403 になること、部屋に届かない場合に再接続を試みてから再接続と退室を案内することも確かめます。
+`pnpm test:online` は別々のブラウザーコンテキストで、PC とスマホのふたりが合言葉で同じ部屋に入る流れを 3⁴ と 4⁴ で確かめます。3⁴ では PC が部屋を作って招待リンクを送り、4⁴ ではスマホが部屋を作って PC が合言葉を入力します。着手の同期と端末ごとの断面、直近の相手の手のマーカー、観戦者、切断と同じ席への再接続、再読み込み、決着の演出、再戦の同意と先後の交代、退室と空いた席への再入室を検査します。手元のサーバーでは `src/luna` のプログラムもつなぎ、ルナを呼べない表示、呼び出し、着席とひとこと、決着、再戦、退室を PC とスマホで通します。公開 URL を渡したときは、本物のルナを呼ばないようこの検査を省きます。別オリジンからの WebSocket 接続が 403 になること、部屋に届かない場合に再接続を試みてから再接続と退室を案内することも確かめます。
 
 ## ディレクトリと依存方向
 
@@ -88,9 +88,11 @@ PC では直線・ななめ・立体ななめ・超ななめを実際にそろ�
 - `src/worker/game-room.ts`：部屋の Durable Object。接続、保存、配信、alarm による破棄。
 - `src/worker/room-rules.ts`：席・着手・再戦の規則。
 - `src/worker/protocol.ts`：WebSocket のメッセージの Valibot スキーマと型、close code。
+- `src/worker/luna-desk.ts`：ルナを呼び出す窓口の Durable Object。`luna-visit.ts` は部屋から見たルナの様子、`luna-access.ts` はトークンの検証と接続元の識別子。
+- `src/luna/`：ルナの側で動かす Node.js のプログラム。`host.ts` は呼び出しを待ち、`table.ts` は席に着いて一局を指すコマンド。
 - `scripts/`：配信ファイルのコピー、ブラウザー検証、共有画像の作成。
 
-依存は `ui → usecases → domain` と `worker → domain` の向きに限ります。`ui` は `worker/protocol.ts` の型を JSDoc で参照するだけで、実行時には import しません。domain は DOM、タイマー、Node.js API、描画ライブラリ、Valibot を参照しません。逆向きの import は `pnpm lint` がエラーにします。状態と配列は freeze されるため、変更は公開関数が返す次の状態を使って行います。
+依存は `ui → usecases → domain`、`worker → domain`、`luna → worker・domain` の向きに限ります。`luna` が `worker` から使うのはメッセージの型と読み取りだけです。`ui` は `worker/protocol.ts` の型を JSDoc で参照するだけで、実行時には import しません。domain は DOM、タイマー、Node.js API、描画ライブラリ、Valibot を参照しません。逆向きの import は `pnpm lint` がエラーにします。状態と配列は freeze されるため、変更は公開関数が返す次の状態を使って行います。
 
 外部座標は `(w,x,y,z)` の1始まり、内部セルは0始まりで `(((w-1)*n+(x-1))*n+(y-1))*n+(z-1)` です。公開 API の境界で範囲を検証します。配列添字は検証済みセル・生成済みの列に基づくため、checkJs では `noUncheckedIndexedAccess` を無効にしています。
 
@@ -121,3 +123,22 @@ CPU の難易度は `weak`・`normal`・`strong` です。`weak` は自分の即
 最初のメッセージ `join` で、保存済みの席トークンが一致すればその席に戻し、空席があれば新しいトークンで座らせ、満席なら観戦者にします。観戦者は16人までで、超えると close code 4001 で閉じます。奇数局は先に座った席が先手で、両席が再戦に同意すると局番号を進めて先後を入れ替えます。退室した席は空き、次に入った人が座ります。最後の接続から1時間後の alarm で、接続が残っていなければストレージを消して部屋を破棄します。席トークンはブラウザーの localStorage に合言葉ごとに保存し、退室時に消します。
 
 クライアントは予期しない切断のあと1・2・4・8秒の間隔で再接続し、それでもつながらなければ再接続と退室を案内します。視点・断面・セル選択は各端末だけで管理します。
+
+## ルナの呼び出し
+
+呼び出しの窓口 `LunaDesk` は全体で1つの Durable Object で、ホスト（ルナの側のプログラム）の WebSocket、進行中の1件、その日（日本時間）の回数を持ちます。ホストから外向きに接続し、`/api/luna/host` と `/api/luna/calls/<ID>` は `LUNA_TOKEN` を Bearer で送らなければ 401 になります。
+
+1. 対局者が部屋の WebSocket で `call-luna` を送ると、部屋が呼び出しの ID を作り、窓口に頼みます。窓口は、ホストの接続、同時に1局、1日の合計、1人あたりの回数を確かめて数えます。
+2. 窓口は ID だけをホストへ送ります。合言葉は、ホストにも `src/luna` のプログラムにも渡しません。
+3. `table.ts enter <ID>` が `/api/luna/calls/<ID>` につなぐと、窓口が ID から部屋を引き、空いた席に座らせます。
+4. 席に着いたルナだけが `say` でひとことを出せます。対局者の側から文字を送る手段はありません。
+
+窓口の alarm が、15秒以内の受け取り、150秒以内の着席、切断から60秒以内の復帰、15分以内の着手を見張り、過ぎた呼び出しを終わらせて席を空けます。人が先に座るか、待っている人が退室すると、呼び出しを取り下げます。1人あたりの回数は、接続元の IP アドレス（IPv6 は /64）の HMAC で数え、アドレスそのものは保存しません。
+
+上限はホストの起動引数（`host.ts <1日の合計> <1人あたり>`）で決めます。ホストを止めると、ボタンは「ルナは今来られません」になります。`src/luna` のプログラムは、次の環境変数を読みます。
+
+- `TESSERACT_SITE`：公開 URL
+- `TESSERACT_LUNA_TOKEN_FILE`：`LUNA_TOKEN` を書いたファイル
+- `TESSERACT_STATE_DIR`：席のソケット、ログ、対局の記録を置くディレクトリ
+
+`table.ts` の操作は、自分の番・決着・再戦の申し込み・退室のどれかになるまで待ってから、盤面と候補を書いて終わります。候補の順は `strong` の評価で、即負けや二か所のリーチを作られる手には注意が付きます。相手が退室する、90秒切断する、5分指さない、決着後75秒再戦を望まない、または操作が3分途絶えると、自分から席を立ちます。

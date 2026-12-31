@@ -335,6 +335,34 @@ kbd {
 	white-space: nowrap;
 }
 
+.luna {
+	position: absolute;
+	z-index: 5;
+	left: 12px;
+	bottom: 12px;
+	display: flex;
+	align-items: flex-end;
+	gap: 8px;
+	max-width: calc(100% - 24px);
+	pointer-events: none;
+}
+
+.luna img,
+.call-luna img {
+	border-radius: 50%;
+	flex: none;
+}
+
+.luna-text {
+	padding: 7px 12px;
+	max-width: 24em;
+	background: var(--navy);
+	border: 1px solid var(--edge);
+	border-radius: 12px 12px 12px 3px;
+	font-size: 14px;
+	overflow-wrap: anywhere;
+}
+
 .lobby {
 	position: absolute;
 	z-index: 4;
@@ -388,6 +416,13 @@ kbd {
 	justify-content: center;
 	gap: 8px;
 	margin-top: 8px;
+}
+
+.call-luna {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding-left: 7px;
 }
 
 .startup-error {

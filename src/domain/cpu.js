@@ -39,18 +39,27 @@ export function chooseMove(game, difficulty, random) {
 
 	const blocks = [...threats(game, opponent(game.turn)).keys()];
 	const blocking = blocks.length > 0 && (difficulty !== "weak" || draw(random) < WEAK_BLOCK_CHANCE);
-	const candidates = blocking ? blocks : emptyCells(game);
-
-	const ranked = candidates
-		.map((cell) => ({ cell, score: evaluate(game, cell, difficulty) }))
-		.toSorted((a, b) => b.score - a.score || a.cell - b.cell);
+	const ranked = rankMoves(game, blocking ? blocks : emptyCells(game), difficulty);
 	const threshold = ranked[0].score * TOLERANCE[difficulty];
 	const reasonable = ranked.filter(({ score }) => score >= threshold).map(({ cell }) => cell);
 	return pick(reasonable, random);
 }
 
+/**
+ * 候補を評価の高い順に並べる。
+ *
+ * @param {Game} game
+ * @param {readonly number[]} cells
+ * @param {Difficulty} difficulty
+ */
+export function rankMoves(game, cells, difficulty) {
+	return cells
+		.map((cell) => ({ cell, score: evaluate(game, cell, difficulty) }))
+		.toSorted((a, b) => b.score - a.score || a.cell - b.cell);
+}
+
 /** @param {Game} game */
-function emptyCells(game) {
+export function emptyCells(game) {
 	return game.board.flatMap((mark, cell) => (mark == null ? [cell] : []));
 }
 

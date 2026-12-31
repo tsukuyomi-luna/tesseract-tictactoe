@@ -18,6 +18,7 @@ const REJECTION_TEXT = Object.freeze({
 	"game-in-progress": "対局中です",
 	"game-over": "対局は終わっています",
 	"already-voted": "相手の同意を待っています",
+	"luna-unavailable": "ルナは今来られません",
 });
 
 /**
@@ -96,7 +97,8 @@ function turnText(session) {
 	}
 	if (session.kind === "online") {
 		if (session.role === "spectator" || viewer == null) return "の番";
-		return game.turn === viewer ? "あなたの番" : "相手の番";
+		if (game.turn === viewer) return "あなたの番";
+		return session.opponentIsLuna ? "ルナの番" : "相手の番";
 	}
 	if (session.kind === "cpu") return session.thinking ? "CPU が考え中" : "あなたの番";
 	return "の番";
@@ -122,7 +124,7 @@ function lobbyText(session) {
 		case "left":
 			return null;
 		case "open":
-			return session.waitingForOpponent ? "相手を待っています" : null;
+			return session.waitingForOpponent ? waitingText(session) : null;
 		default: {
 			/** @type {never} */
 			const unexpected = session.status;
@@ -132,10 +134,31 @@ function lobbyText(session) {
 }
 
 /** @param {OnlineSession} session */
+function waitingText(session) {
+	switch (session.luna?.state) {
+		case "calling":
+			return "ルナを呼んでいます";
+		case "missed":
+			return "ルナは来られませんでした";
+		case "left":
+			return "ルナは帰りました";
+		case "seated":
+		case undefined:
+			return "相手を待っています";
+		default: {
+			/** @type {never} */
+			const unexpected = session.luna;
+			throw new Error(`Unexpected Luna state: ${JSON.stringify(unexpected)}.`);
+		}
+	}
+}
+
+/** @param {OnlineSession} session */
 function noticeText(session) {
 	if (session.status === "reconnecting") return "再接続しています";
 	if (session.status !== "open" || session.waitingForOpponent) return null;
 	if (session.rejection != null) return REJECTION_TEXT[session.rejection];
-	if (session.role === "player" && !session.opponentConnected) return "相手の接続が切れています";
+	if (session.role === "player" && !session.opponentConnected)
+		return session.opponentIsLuna ? "ルナの接続が切れています" : "相手の接続が切れています";
 	return null;
 }

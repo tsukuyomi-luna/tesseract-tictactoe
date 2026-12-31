@@ -12,7 +12,12 @@ export default defineConfig({
 				},
 			},
 			{
-				plugins: [cloudflareTest({ wrangler: { configPath: "./wrangler.jsonc" } })],
+				plugins: [
+					cloudflareTest({
+						wrangler: { configPath: "./wrangler.jsonc" },
+						miniflare: { bindings: { LUNA_TOKEN: "test-token" } },
+					}),
+				],
 				test: {
 					name: "worker",
 					include: ["src/worker/**/*.test.ts"],

@@ -7,6 +7,8 @@ import { createControls } from "./controls.js";
 import { byId } from "./dom.js";
 import { createFinale } from "./finale.js";
 import { attachKeyboard } from "./keyboard.js";
+import { createLunaCall } from "./luna-call.js";
+import { createLunaSeat } from "./luna-seat.js";
 import { createResultPanel, resultTitle } from "./result-panel.js";
 import { startLocalSession } from "./sessions/local-session.js";
 import { startOnlineSession } from "./sessions/online-session.js";
@@ -65,6 +67,8 @@ export function startApp() {
 		onConfirm: confirm,
 	});
 	const status = createStatusBar();
+	const lunaSeat = createLunaSeat();
+	const lunaCall = createLunaCall();
 	const resultPanel = createResultPanel({
 		onReplay: () => playFinale(false),
 		onNext: nextGame,
@@ -253,6 +257,9 @@ export function startApp() {
 		sliceTag.textContent = `${AXIS_NAMES[view.axis]} = ${view.slice}`;
 		canvas.setAttribute("aria-description", `着手数 ${game.moves.length}`);
 		status.render(session);
+		const online = session?.kind === "online" ? session : null;
+		lunaSeat.render(online);
+		lunaCall.render(online);
 		app.dataset["phase"] = session == null ? "setup" : ended ? "ended" : "playing";
 		byId("confirm", HTMLButtonElement).hidden = ended;
 		byId("finale-bar", HTMLDivElement).hidden = !running;

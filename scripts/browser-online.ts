@@ -13,7 +13,7 @@ import {
 	watchPage,
 } from "./browser/chrome.ts";
 import type { ViewportName } from "./browser/chrome.ts";
-import { openSite } from "./browser/dev-server.ts";
+import { DEV_LUNA_TOKEN, openSite } from "./browser/dev-server.ts";
 import {
 	expectFitsViewport,
 	expectMarks,
@@ -23,6 +23,7 @@ import {
 	startOnline,
 	tapCell,
 } from "./browser/game-page.ts";
+import { LunaSide } from "./browser/luna-side.ts";
 
 type Capture = (page: Page, name: string) => Promise<void>;
 type Player = { page: Page; label: string };
@@ -40,6 +41,8 @@ async function main() {
 		await checkUnreachableRoom(browser, site, capture);
 		await checkMatch(browser, site, 3, capture);
 		await checkMatch(browser, site, 4, capture);
+		// 公開中のサイトでは、本物のルナを呼び出してしまうので確かめない。
+		if (url === undefined) await checkLunaCall(browser, site, capture);
 		console.log("Online checks passed.");
 	} finally {
 		await browser.close();
@@ -234,6 +237,80 @@ async function checkMatch(browser: Browser, site: string, size: 3 | 4, capture: 
 	} finally {
 		for (const context of contexts) await context.close();
 	}
+}
+
+/** ホストがつながるまでは呼べず、呼ぶとルナが席に着いて、ひとことを添えて一局を終える。 */
+async function checkLunaCall(browser: Browser, site: string, capture: Capture) {
+	const errors: string[] = [];
+	const luna = await LunaSide.create(site, DEV_LUNA_TOKEN);
+	const contexts: BrowserContext[] = [];
+	try {
+		for (const name of ["desktop", "mobile"] as const) {
+			const context = await browser.newContext(VIEWPORTS[name]);
+			contexts.push(context);
+			const page = await context.newPage();
+			watchPage(page, new URL(site).origin, errors);
+			await page.goto(site);
+			await startOnline(page, `るなよぶ-${Date.now().toString(36)}`, 3);
+			const button = page.locator("#call-luna");
+			await expect(button).toHaveText("ルナは今来られません");
+			await expect(button).toBeDisabled();
+			await capture(page, `luna-offline-${name}`);
+
+			await luna.connect();
+			await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+			await expect(button).toHaveText("ルナを呼ぶ");
+			await settled(page);
+			await capture(page, `luna-callable-${name}`);
+			await button.click();
+			await expect(page.locator("#lobby-state")).toHaveText("ルナを呼んでいます");
+			await expect(button).toBeHidden();
+			await capture(page, `luna-calling-${name}`);
+
+			const entering = luna.table("enter", await luna.nextCall(), "呼んでくれてありがとう");
+			await expect(page.locator("#lobby")).toBeHidden();
+			await expect(page.locator("#luna-text")).toHaveText("呼んでくれてありがとう");
+			await placeCell(page, [1, 1, 1, 1]);
+			expect(await entering).toContain("直前の手 ○ 1,1,1,1");
+			await playLunaGame(page, luna, name, capture);
+			await luna.disconnect();
+		}
+		expect(errors).toEqual([]);
+	} finally {
+		await luna.stop();
+		for (const context of contexts) await context.close();
+	}
+}
+
+async function playLunaGame(page: Page, luna: LunaSide, name: string, capture: Capture) {
+	const first = luna.table("move", "3,3,3,1", "そこから来るんだ。じゃあ私は遠くの角にする");
+	await expect(page.locator("#turn")).toHaveText("○あなたの番");
+	await expect(page.locator("#luna-text")).toContainText("遠くの角");
+	await settled(page);
+	await capture(page, `luna-playing-${name}`);
+	await expectFitsViewport(page);
+	await placeCell(page, [1, 1, 1, 2]);
+	expect(await first).toContain("相手のリーチを止める");
+
+	const second = luna.table("move", "3,3,1,1");
+	await expect(page.locator("#turn")).toHaveText("○あなたの番");
+	await expect(page.locator("#luna-text")).toHaveText("ルナ");
+	await placeCell(page, [1, 1, 1, 3]);
+	expect(await second).toContain("あなたの負け");
+	const finished = luna.table("finish", "負けたー、強いね");
+	await finaleDone(page);
+	await expect(page.locator("#luna-text")).toHaveText("負けたー、強いね");
+	await expect(page.locator("#result-title")).toHaveText("Z軸で勝利");
+	await capture(page, `luna-finale-${name}`);
+
+	await page.locator("#next-game").click();
+	expect(await finished).toContain("再戦を申し込まれた");
+	expect(await luna.table("rematch")).toContain("あなたが最初の手を指す");
+	await expect(page.locator("#turn")).toHaveText("○ルナの番");
+	await luna.table("leave", "今日はここまで。またね");
+	await expect(page.locator("#lobby-state")).toHaveText("ルナは帰りました");
+	await expect(page.locator("#luna-text")).toHaveText("今日はここまで。またね");
+	await capture(page, `luna-left-${name}`);
 }
 
 await main();

@@ -1,6 +1,7 @@
 import * as v from "valibot";
 
 import type { Player } from "../domain/game.js";
+import { MAX_REMARK_LENGTH } from "../domain/remark.js";
 
 /** 1手の送信は数十バイトなので、余裕を持たせても小さく抑える。 */
 export const MAX_MESSAGE_BYTES = 256;
@@ -20,6 +21,11 @@ export const ClientMessageSchema = v.variant("type", [
 	}),
 	v.strictObject({ type: v.literal("rematch") }),
 	v.strictObject({ type: v.literal("leave") }),
+	v.strictObject({ type: v.literal("call-luna") }),
+	v.strictObject({
+		type: v.literal("say"),
+		text: v.nullable(v.pipe(v.string(), v.minLength(1), v.maxLength(MAX_REMARK_LENGTH))),
+	}),
 ]);
 
 export type BoardSize = v.InferOutput<typeof BoardSizeSchema>;
@@ -34,12 +40,20 @@ type SeatView = {
 	wantsRematch: boolean;
 };
 
+/** 部屋から見たルナの様子。呼んでいなければ null。 */
+export type LunaView =
+	| { state: "calling" }
+	| { state: "missed" }
+	| { state: "seated"; seat: SeatIndex; remark: string | null }
+	| { state: "left"; remark: string | null };
+
 export type RoomView = {
 	size: BoardSize;
 	round: number;
 	moves: number[];
 	seats: [SeatView, SeatView];
 	spectators: number;
+	luna: LunaView | null;
 };
 
 export type RejectReason =
@@ -50,7 +64,11 @@ export type RejectReason =
 	| "illegal-move"
 	| "game-in-progress"
 	| "game-over"
-	| "already-voted";
+	| "already-voted"
+	| "luna-unavailable";
+
+/** ルナを呼べるか。呼べないときはその理由。 */
+export type LunaAvailability = "available" | "offline" | "busy" | "daily-limit" | "caller-limit";
 
 export type ServerMessage =
 	| {
@@ -70,4 +88,5 @@ export const CLOSE_CODES = {
 	roomFull: 4001,
 	seatTakenOver: 4002,
 	left: 4003,
+	callEnded: 4004,
 } as const;
